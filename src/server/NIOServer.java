@@ -1,315 +1,215 @@
 /*
-
     The main server file.
-
     Handles incoming connections
     and server loop stuff
 
-
+    2026: rewritten around the same design (one thread, one selector) to fix
+    what made the 2018 version fall over: a 256-byte read buffer shared by all
+    clients, packets split across reads, ids taken on trust from the packet,
+    and a loop that never slept.
 */
 package server;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
-import java.nio.charset.Charset;
-import java.util.ConcurrentModificationException;
+import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
-import java.util.PriorityQueue;
-import java.util.Set;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-import server.command.CommandHandler;
-import server.util.Poll;
 
+import server.command.CommandHandler;
 
 public class NIOServer implements Runnable {
-    
-    
-    public final int PORT = 10000;
-    private PriorityQueue<Integer> recycledIDs;
-    
+
+    public static final int DEFAULT_PORT = 10000;
+
+    public final int PORT;
+    private final String bindAddress;
+    private final boolean console;
+    public final String dataDirectory;
+
     public ClientHandler clientHandler;
     public CommandHandler commandHandler;
     public PacketHandler packetHandler;
-    //public Game game;
-    
-    
-    private int numConnections;
-    
+
     private ServerSocketChannel socketChannel;
-    private ByteBuffer buffer;
     private Selector selector;
-    
+    private final ByteBuffer buffer = ByteBuffer.allocate(2048);
     private long lastTime;
-    public int t_sec,t_min,t_hr;
-    
+    public int t_sec, t_min, t_hr;
+    private volatile boolean killServer;
+
     public NIOServer() {
-        
-        socketChannel = null;
-        recycledIDs = new PriorityQueue<>();
+        this(DEFAULT_PORT, null, "data", true);
+    }
+
+    public NIOServer(int port, String bind, String dataDir, boolean console) {
+        PORT = port;
+        bindAddress = bind;
+        dataDirectory = dataDir;
+        this.console = console;
         clientHandler = new ClientHandler();
         commandHandler = new CommandHandler();
         packetHandler = new PacketHandler();
-        buffer = ByteBuffer.allocate(256);
-        selector = null;
-        
-        numConnections = 0;
         lastTime = System.currentTimeMillis();
-        t_sec = 0;
-        t_min = 0;
-        t_hr = 0;
-        
     }
-    
+
     /* run():
         called when this thread is started
-    
     */
-    
     public void run() {
-        
-        
-        
-        boolean killServer = false;
-        
         try {
-           // welcomeSocket = new ServerSocket(PORT);
+            new File(dataDirectory, "users").mkdirs();
             socketChannel = ServerSocketChannel.open();
-            socketChannel.socket().bind(new InetSocketAddress(PORT));
+            socketChannel.socket().setReuseAddress(true);
+            socketChannel.socket().bind(bindAddress == null ? new InetSocketAddress(PORT) : new InetSocketAddress(bindAddress, PORT));
             socketChannel.configureBlocking(false);
-            
-            System.out.println("Starting server on port "+PORT+"...");
-            
-            //SocketChannel clientSockets = socketChannel.accept();
-            
             selector = Selector.open();
-            
             socketChannel.register(selector, SelectionKey.OP_ACCEPT);
-            BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
-            String build = "";
+            print("Starting server on " + (bindAddress == null ? "*" : bindAddress) + ":" + PORT + "...");
+
+            if (console)
+                startConsole();
+
             while (!killServer) {
-                
-                //update server time
-                long cur = System.currentTimeMillis();
-                
-                //Handle active client polls
-                Iterator it = clientHandler.activePolls.values().iterator();
-                try {
-                    while (it.hasNext()) {
-                       Poll P = (Poll)it.next();
-                       long t = P.expireTime();
-                       if (cur>=t) {
-                           P.expire(); 
-                           clientHandler.activePolls.remove(P.pollID());
-                       }
-                    }
-                } catch(ConcurrentModificationException e) {
-                    //do nothing and figure out why this happens
-                }
-                
-                
-                if ((cur - lastTime) >= 1000) {
-                    lastTime = cur;
-                    t_sec++;
-                    if (t_sec>=60) {
-                        clientHandler.checkAlivePoll();//poll every 60 seconds to check for disconnected clients
-                        t_sec=0;
-                        t_min++;
-                        if (t_min>=60) {
-                            t_min=0;
-                            t_hr++;
-                        }
-                    }
-                }
-                int numConnects = selector.select(1);
-            
-                //text input from terminal
-                char ch = 0;
-                if (br.ready()) {
-                try {
-                    ch = (char)br.read();
-                    //System.out.println("char "+ch);
-                    build+=ch;
-                } catch (IOException e) {
-                    System.out.println("Error reading from Input device");
-                }
-                }
-                if (!br.ready() && build.length()>0) {
-                    build = build.substring(0, build.length()-1); //remove \n at end
-                    System.out.println("typed: "+build);
-                    if (build.startsWith("kick ")) {
-                        int kickID = Integer.parseInt(build.split(" ")[1]);
-                        print("kicking "+kickID);
-                        clientHandler.disconnect(kickID);
-                    }
-                    if (build.equalsIgnoreCase("connections"))
-                        System.out.println("Number of active clients: "+numConnections);
-                    //sendMessage(Packet.TEXT,build,socketChannel);
-                    //clientHandler.messageToAll(Packet.TEXT, build);
-                    commandHandler.processText(build);
-                    build="";
-                }
-
-            if (numConnects != 0) {
-                Set keys = selector.selectedKeys(); //current sockets
-                it = keys.iterator();
+                selector.select(250);
+                Iterator<SelectionKey> it = selector.selectedKeys().iterator();
                 while (it.hasNext()) {
-                    SelectionKey key = (SelectionKey)it.next(); //key to deal with
-                    
-                    if ((key.readyOps() & SelectionKey.OP_ACCEPT) == SelectionKey.OP_ACCEPT) { //incoming connection
-                        
-                        Socket s = socketChannel.socket().accept(); 
-                        
-                       boolean con = clientHandler.connect(s);
-                       if (!con)
-                           continue;
-                        
-                        /*//check if server is full
-                        if (numClients >= MAXIMUM_CONNECTIONS) {
-                            System.out.println("Server is full. Connection refused: "+s);
-                            //sendMessage(Packet.TEXT,"REJECT",s);
-                            continue;
-                        }*/
-                        /*
-                        //increase number
-                        System.out.println( "Got connection from "+s );
-                        numClients++;
-                        numConnections++;
-                        
-                        */
-                       /*
-                        //now place this socket into list of connected clients
-                        if (recycledIDs.isEmpty()) {
-                            connectedClients.put(serverID, s);
-                            //sendMessage(Packet.CONNECT,"ACCEPT "+serverID,serverID);
-                            serverID++;
-                        }
-                        else {
-                            int id = recycledIDs.poll();
-                            connectedClients.put(id, s);
-                            //sendMessage(Packet.CONNECT,"ACCEPT "+id,id);
-                        }
-                       */
-
-                        SocketChannel sc = s.getChannel();
-                        sc.configureBlocking(false);
-
-                        // Register it with the selector, for reading
-                        sc.register(selector, SelectionKey.OP_READ);
-
-                    } else if ((key.readyOps() & SelectionKey.OP_READ) == SelectionKey.OP_READ) { //incoming data
-                        SocketChannel sc = (SocketChannel)key.channel();
-
-                        try {
-
-                            
-                              sc = (SocketChannel)key.channel();
-                              buffer.clear();
-                              buffer.put(new byte[256]);
-                              buffer.clear();
-                              sc.read(buffer);
-                              buffer.flip();
-                              
-                              //read data from buffer
-                              if (buffer.limit()!=0) {
-                                String data = new String( buffer.array(), Charset.forName("UTF-8") );
-                                
-                                //System.out.println("got data: "+data);
-       
-                                String[] packets = Packet.packets(data);
-                                int count=0;
-                                for (String s: packets) {
-                                    Packet P = new Packet(s);
-                                    //System.out.println("["+P.getPacketID()+"][Packet "+(count++)+"]"+P.toString());
-                                    int from = P.getPacketID();
-                                    
-                                    //send messages to clients here
-                                    
-                                    //process certain things
-                                    /*
-                                    
-                                    */
-                                    packetHandler.handle(P);
-                                    /*if (P.getType().equalsIgnoreCase(Packet.DISCONNECT))
-                                        disconnect(from);*/
-
-                                }
-                              }
-
-
-
-                              // If the connection is dead, then remove it
-                              // from the selector and close it
-                              if (buffer.limit()==0) {
-                                  
-                                  //update player count
-                                  clientHandler.poll("ALIVE", 1000);
-
-                                key.cancel();
-
-                                Socket s = null;
-                                try {
-                                  s = sc.socket();
-                                  s.close();
-                                } catch( IOException ie ) {
-                                  System.err.println( "Error closing socket "+s+": "+ie );
-                                }
-                              }
-
-                            } catch( IOException ie ) {
-                                System.out.println(ie);
-
-                              // On exception, remove this channel from the selector
-                              //key.cancel();
-
-                             // try {
-                               // sc.close();
-                             // } catch( IOException ie2 ) { System.out.println( ie2 ); }
-
-                              System.out.println( "Closed "+sc );
-                            }
-                    } //end else if for incoming data
-                    
-                    
+                    SelectionKey key = it.next();
+                    it.remove();
+                    if (!key.isValid())
+                        continue;
+                    if (key.isAcceptable())
+                        accept();
+                    else if (key.isReadable())
+                        read(key);
                 }
-                keys.clear(); //gtfo cuz we read u already
+                tick();
             }
-            }
-            
-            
-            
-            //end of server loop; shut down stuff
-            
-            System.out.println("Shutting down server...");
-           // inStream.close();
+            print("Shutting down server...");
             socketChannel.close();
-           // welcomeSocket.close();
-            
         } catch (IOException ex) {
-            Logger.getLogger(NIOServer.class.getName()).log(Level.SEVERE, null, ex);
+            print("Server stopped: " + ex);
         }
-        
     }
-    
-    
+
+    private void accept() throws IOException {
+        SocketChannel sc = socketChannel.accept();
+        if (sc == null)
+            return;
+        sc.configureBlocking(false);
+        sc.socket().setTcpNoDelay(true);
+        if (clientHandler.connect(sc) == null) {
+            sc.close();
+            return;
+        }
+        sc.register(selector, SelectionKey.OP_READ);
+    }
+
+    private void read(SelectionKey key) {
+        SocketChannel sc = (SocketChannel) key.channel();
+        ClientHandler.Client c = clientHandler.get(sc);
+        int n;
+        try {
+            buffer.clear();
+            n = sc.read(buffer);
+        } catch (IOException e) {
+            n = -1;
+        }
+        if (n < 0 || c == null) { // socket closed or broken
+            key.cancel();
+            if (c != null)
+                clientHandler.remove(c);
+            else
+                try { sc.close(); } catch (IOException e) { /* gone */ }
+            return;
+        }
+        c.inbound.append(new String(buffer.array(), 0, n, StandardCharsets.UTF_8));
+        String stream = c.inbound.toString();
+        String[] packets = Packet.packets(stream);
+        String rest = Packet.remainder(stream);
+        c.inbound.setLength(0);
+        c.inbound.append(rest);
+        if (rest.length() > Packet.MAX_LENGTH) { // an endless packet: not one of ours
+            print("Client " + c.id + " sent an oversized packet.");
+            clientHandler.remove(c);
+            return;
+        }
+        for (String s : packets) {
+            if (clientHandler.get(c.id) != c)
+                return; // disconnected while handling an earlier packet
+            packetHandler.handle(new Packet(s), c);
+        }
+    }
+
+    /* once a second: server clock, a check-alive poll every minute, expire old polls */
+    private void tick() {
+        long cur = System.currentTimeMillis();
+        clientHandler.expirePolls();
+        if (cur - lastTime < 1000)
+            return;
+        lastTime = cur;
+        t_sec++;
+        if (t_sec >= 60) {
+            clientHandler.checkAlivePoll(); //poll every 60 seconds to check for disconnected clients
+            t_sec = 0;
+            t_min++;
+            if (t_min >= 60) {
+                t_min = 0;
+                t_hr++;
+            }
+        }
+    }
+
+    /* console commands are typed into the terminal the server runs in.
+       they are read on their own thread and run on it; the handlers only send packets. */
+    private void startConsole() {
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+                try {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        line = line.trim();
+                        if (line.isEmpty())
+                            continue;
+                        try {
+                            if (line.startsWith("kick ")) {
+                                clientHandler.disconnect(Integer.parseInt(line.split(" ")[1]));
+                            } else if (line.equalsIgnoreCase("connections")) {
+                                System.out.println("Number of active clients: " + clientHandler.numConnects());
+                            } else if (line.equalsIgnoreCase("stop")) {
+                                killServer = true;
+                                selector.wakeup();
+                            } else {
+                                commandHandler.processText(line);
+                            }
+                        } catch (RuntimeException e) {
+                            System.out.println("Bad command: " + e);
+                        }
+                    }
+                } catch (IOException e) { /* no terminal */ }
+            }
+        }, "game2018-console");
+        t.setDaemon(true);
+        t.start();
+    }
+
     public void print(String s) {
-        System.out.println("[Server]"+s);
+        System.out.println("[Server]" + s);
     }
-    
+
     public String serverTime() {
-        return t_hr+" hours "+t_min+" minutes "+t_sec+" seconds";
+        return t_hr + " hours " + t_min + " minutes " + t_sec + " seconds";
     }
-    
+
     public int serverTimeSeconds() {
-        return t_hr*60*60+t_min*60+t_sec;
+        return t_hr * 60 * 60 + t_min * 60 + t_sec;
     }
-    
 }

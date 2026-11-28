@@ -28,11 +28,7 @@ public class Talk extends Command {
         for (int i=1; i<args.length-1; i++)
             msg+=args[i]+" ";
         msg+=args[args.length-1];
-        try {
-            Main.server.clientHandler.sendMessage(to, Packet.TEXT, msg);
-        } catch (IOException ex) {
-           // Logger.getLogger(Talk.class.getName()).log(Level.SEVERE, null, ex);
-        }
+        Main.server.clientHandler.sendMessage(to, Packet.TEXT, msg);
     }
 
 }

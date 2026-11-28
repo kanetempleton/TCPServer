@@ -1,42 +1,39 @@
 /*
     A player of the game.
-
     Contains all character information and handling.
-
     Written by Kane Templeton Jan 17, 2019
  */
-
 package server.game.entity.player;
 
 import server.Main;
 import server.game.entity.Entity;
 
-
 public class Player extends Entity {
-    
-    private String playerName;
-    private int serverID;
+
+    private final String playerName;
+    private final int serverID;
     private int worldID;
-    
+    private int entitySlot;
+
     public Player(String name, int sID) {
         super(Main.game.entityManager.getIndex());
-        playerName=name;
+        playerName = name;
         serverID = sID;
         loadAccountInformation();
-        //super.setCoordinates(x, y);
+        entitySlot = Main.game.entityManager.add(this);
     }
-    
+
     private void loadAccountInformation() {
-        posX=0;
-        posY=0;
+        posX = 0;
+        posY = 0;
     }
 
-    
-    public int getServerID() {return serverID;}
-    public int getGameID() {return worldID;}
-    
+    public String getName() { return playerName; }
+    public int getServerID() { return serverID; }
+    public int getGameID() { return worldID; }
+    public int getEntitySlot() { return entitySlot; }
+
     public void setGameID(int id) {
-        worldID=id;
+        worldID = id;
     }
-
 }

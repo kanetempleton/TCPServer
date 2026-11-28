@@ -1,18 +1,24 @@
-//Packet.java
-//Formatted packet for client-server communication
+/*
+    A packet: one message between client and server.
 
+    On the wire a packet is text:
 
+        [%[ <data length, 4 digits> <type length> <TYPE> <data> ]%]
+
+    and <data> always starts with a number and a space. From a client that
+    number is the id the server gave it; from the server it is the id of the
+    client being addressed. The rest of the data is the packet's text.
+
+    Written by Kane Templeton Dec 2018
+    2026: parsing no longer trusts its input; a malformed packet is rejected
+    instead of throwing.
+ */
 package server;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 
-/**
- *
- * @author Kane
- */
 public class Packet {
-    
+
     public static final String TEXT = "TEXT";
     public static final String CONNECT = "CONNECT";
     public static final String DISCONNECT = "DCONNECT";
@@ -20,151 +26,105 @@ public class Packet {
     public static final String LOGIN = "LOGIN";
     public static final String LOGIN_ACCEPT = "WELCOME";
     public static final String LOGIN_REJECT = "REJECT";
-    
-    private String packetType,packetData;
-    private int packetID;
-    
-    
-    
+
+    public static final String OPEN = "[%[", CLOSE = "]%]";
+    /** Longest packet the server will accept, in characters. */
+    public static final int MAX_LENGTH = 1024;
+
+    private String packetType, packetData;
+    private boolean valid = true;
+
     public Packet(String type, String data) {
         packetType = type;
         packetData = data;
-        packetID = -1;
-
     }
-    
-    //use this with the packets()[] method
+
+    /** Parse the text of one packet, as returned by {@link #packets}. Check {@link #isValid()} afterwards. */
     public Packet(String packetText) {
-        String[] words = packetText.split(" ");
-        packetType = words[3];
-        packetData = getPacketData(packetText);
-        packetID = -1;
-    }
-    
-    public int getPacketID() {
-        String[] words = packetData.split(" ");
-        packetID = Integer.parseInt(words[0]);
-        return packetID;
-    }
-    
-    public String getType() {
-        return packetType;
-    }
-    public String getData() {
-        return packetData;
-    }
-    public void setType(String s) {
-        packetType = s;
-    }
-    public void setData(String s) {
-        packetData = s;
-    }
-    public int length() {
-        return toString().length();
-    }
-    public int dataLength() {
-        return packetData.length();
-    }
-    
-    public String toString() {
-        int dL = packetData.length();
-        int tL = packetType.length();
-        
-        String dataLength = "";
-        if (dL < 10)
-            dataLength = "000"+dL;
-        else if (dL < 100)
-            dataLength = "00"+dL;
-        else if (dL < 1000)
-            dataLength = "0"+dL;
-        else
-            dataLength = ""+dL;
-        
-        return "[%[ "+dataLength+" "+tL+" "+packetType+" "+packetData+" ]%]";
-    }
-    
-    public static String getPacketData(String data) {
-        for (int i=0; i<data.length(); i++) {
-            if (data.charAt(i)=='[') {
-                data = data.substring(i);
-                break;
-            }
+        packetType = "";
+        packetData = "";
+        try {
+            // "[%[ 0012 4 TEXT 3 hello ]%]"
+            String body = packetText.substring(OPEN.length() + 1, packetText.length() - CLOSE.length());
+            String[] words = body.split(" ", 4);
+            int typeLength = Integer.parseInt(words[1]);
+            packetType = words[2];
+            packetData = words[3];
+            if (typeLength != packetType.length() || packetType.isEmpty())
+                valid = false;
+        } catch (RuntimeException e) {
+            valid = false;
         }
-        String[] words = data.split(" ");
-        if (!words[0].equals("[%["))
-            return "Invalid packet format.1";
-        if (!words[words.length-1].endsWith("]%]")) {
-            System.out.println(words[words.length-1]);
-            return "Invalid packet format.2";
-        }
-       String packet = data.substring(4, data.length()-3);
-       int dataLength = Integer.parseInt(words[1]);
-       int typeLength = Integer.parseInt(words[2]);
-       String pType = words[3];
-       String pData = packet.substring(8+typeLength);
-       return pData;
-    }
-    
-    
-    public static String[] packets(String stream) {
-        ArrayList<String> packets = new ArrayList<>();
-        String build = "";
-        int stage = 0;
-        for (int i=0; i<stream.length(); i++) {
-            if (stream.charAt(i) == '[') {
-                if (stage==0)
-                    stage=1;
-                else if (stage==2)
-                    stage=3;
-                else if (stage!=3)
-                    stage=0;
-                continue;
-            }
-            else if (stream.charAt(i)== '%') {
-                if (stage==1)
-                    stage=2;
-                else if (stage==4)
-                    stage=5;
-                else if (stage!=3)
-                    stage=0;
-            }
-            else if (stream.charAt(i)== ']') {
-                if (stage==3)
-                    stage=4;
-                else if (stage==5)
-                    stage=6;
-                else if (stage!=3)
-                    stage=0;
-            }
-            if (stage==3)
-                build+=stream.charAt(i);
-            if (stage==6) {
-                packets.add("[%["+build+"]%]");
-                build="";
-                stage=0;
-            }
-                
-        }
-        Iterator it = packets.iterator();
-        int size = packets.size();
-        String[] output = new String[size];
-        int i=0;
-        while (it.hasNext())
-            output[i++]=(String)it.next();
-        return output;
-    }
-    
-    public static void test() {
-        String cone = "[%[ 0034 4 TEXT Hello. Are you getting my message?]%][%[ 0032 4 TEXT Hey. Is this a separate message?]%]";
-        String[] p = packets(cone);
-        int i=0;
-        for (String s: p)
-            System.out.println((i++)+": "+s);
-    }
-    
-    public String getText() {
-        String id = getData().split(" ")[0];
-        return getData().substring(id.length()+1,getData().length()-1);
     }
 
+    public boolean isValid() { return valid; }
+
+    /** The id at the start of the data, or -1 if there isn't one. */
+    public int getPacketID() {
+        try {
+            return Integer.parseInt(packetData.split(" ")[0]);
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    /** The data after the id, without the trailing space the wire format adds. */
+    public String getText() {
+        int space = packetData.indexOf(' ');
+        if (space < 0)
+            return "";
+        String t = packetData.substring(space + 1);
+        return t.endsWith(" ") ? t.substring(0, t.length() - 1) : t;
+    }
+
+    public String getType() { return packetType; }
+    public String getData() { return packetData; }
+    public void setType(String s) { packetType = s; }
+    public void setData(String s) { packetData = s; }
+    public int length() { return toString().length(); }
+    public int dataLength() { return packetData.length(); }
+
+    public String toString() {
+        return OPEN + " " + String.format("%04d", packetData.length()) + " " + packetType.length() + " " + packetType + " " + packetData + " " + CLOSE;
+    }
+
+    /**
+     * Split a stream of text into the complete packets it contains. TCP can
+     * deliver half a packet or several at once, so the caller keeps whatever
+     * is left over (see {@link #remainder}) and adds the next read to it.
+     */
+    public static String[] packets(String stream) {
+        ArrayList<String> out = new ArrayList<>();
+        int at = 0;
+        while (true) {
+            int open = stream.indexOf(OPEN, at);
+            if (open < 0)
+                break;
+            int close = stream.indexOf(CLOSE, open + OPEN.length());
+            if (close < 0)
+                break;
+            out.add(stream.substring(open, close + CLOSE.length()));
+            at = close + CLOSE.length();
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** What is left of a stream after its complete packets: the start of a packet still arriving, or nothing. */
+    public static String remainder(String stream) {
+        int lastClose = stream.lastIndexOf(CLOSE);
+        int from = lastClose < 0 ? 0 : lastClose + CLOSE.length();
+        int open = stream.indexOf(OPEN, from);
+        if (open >= 0)
+            return stream.substring(open);
+        // keep a possible partial "[%[" at the very end
+        String tail = stream.substring(Math.max(from, stream.length() - 2));
+        return tail.startsWith("[") ? tail : (tail.endsWith("[") ? "[" : "");
+    }
+
+    public static void test() {
+        String two = "[%[ 0035 4 TEXT 1 Hello. Are you getting my message? ]%][%[ 0010 4 TEXT 1 second ]%][%[ 0004 4 TE";
+        for (String s : packets(two))
+            System.out.println(new Packet(s).getText());
+        System.out.println("left over: " + remainder(two));
+    }
 }

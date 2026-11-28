@@ -2,55 +2,48 @@
     Handle incoming packets
     Written by Kane Templeton Dec 22, 2018
  */
-
 package server;
 
-import java.io.IOException;
 import server.game.login.LoginHandler;
 import server.game.login.User;
 
-/**
- *
- * @author Kane
- */
 public class PacketHandler {
-    
+
     public PacketHandler() {
-        
-    }
-    
-    public void handle(Packet P) throws IOException {
-        int from = P.getPacketID();
-        print(P.toString());
-        print(P.getData());
-        if (P.getType().equalsIgnoreCase(Packet.DISCONNECT))
-            Main.server.clientHandler.disconnect(from);
-        if (P.getType().equalsIgnoreCase(Packet.LOGIN)) {
-            if (P.getText().trim().equals(";;")) {
-                //ignore blank requests
-            } else {
-            String words[] = P.getText().split(";;");
-            String user = words[0];
-            String pass = words[1];
-            print("Login request from "+P.getPacketID()+": ("+user+","+pass+")");
-            User U = new User(user,pass,P.getPacketID());
-            LoginHandler.check(U);
-            }
-        }
-        if (P.getType().equalsIgnoreCase(Packet.POLL)) {
-            int id = P.getPacketID();
-            Main.server.clientHandler.checkResponse(P.getData());
-            //NIOServer.clientHandler.fetchPlayers=false;
-            //String words[] = P.getText().split(" ");
-            //int r = Integer.parseInt(words[1]);
-            //String msg = Misc.arrayToString(words, 2);
-            
-            //NIOServer.clientHandler.
-        }
-    }
-    
-    public void print(String x) {
-        System.out.println("[Packet Handler]"+x);
     }
 
+    /* handle(P, from):
+        act on one packet. "from" is the client whose socket it arrived on;
+        a packet that claims to be from anyone else is ignored.
+    */
+    public void handle(Packet P, ClientHandler.Client from) {
+        if (!P.isValid()) {
+            print("Malformed packet from client " + from.id + " ignored.");
+            return;
+        }
+        if (P.getPacketID() != from.id) {
+            print("Client " + from.id + " sent a packet as " + P.getPacketID() + "; ignored.");
+            return;
+        }
+        String type = P.getType();
+        if (type.equalsIgnoreCase(Packet.DISCONNECT)) {
+            Main.server.clientHandler.disconnect(from.id);
+        } else if (type.equalsIgnoreCase(Packet.LOGIN)) {
+            String[] words = P.getText().split(";;", 2);
+            if (words.length < 2 || words[0].trim().isEmpty() || words[1].isEmpty()) {
+                Main.server.clientHandler.sendMessage(from.id, Packet.LOGIN_REJECT, "Enter a username and password.");
+                return;
+            }
+            print("Login request from " + from.id + ": " + words[0].trim());
+            LoginHandler.check(new User(words[0].trim(), words[1], from.id));
+        } else if (type.equalsIgnoreCase(Packet.POLL)) {
+            Main.server.clientHandler.checkResponse(from.id, P.getText());
+        } else if (type.equalsIgnoreCase(Packet.TEXT)) {
+            print("Client " + from.id + " says: " + P.getText());
+        }
+    }
+
+    public void print(String x) {
+        System.out.println("[Packet Handler]" + x);
+    }
 }

@@ -33,13 +33,7 @@ public class Poll extends Command {
         String message = args[0];
         long tRespond = Long.parseLong(args[1]);
         
-        try {
-            
-            Main.server.clientHandler.poll(message, tRespond);
-            
-        } catch (IOException ex) {
-            Logger.getLogger(Poll.class.getName()).log(Level.SEVERE, null, ex);
-        }
+        Main.server.clientHandler.poll(message, tRespond);
     }
 
 }

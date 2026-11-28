@@ -1,219 +1,211 @@
 /*
     Methods dealing with connected clients
     Written by Kane Templeton Dec 20, 2018
+    2026: ids are recycled, every client has its own input buffer, and a
+    packet is only accepted from the socket its id belongs to.
  */
-
 package server;
 
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.ByteBuffer;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
-import server.util.Misc;
+import java.util.Iterator;
+
 import server.util.Poll;
 
-/**
- *
- * @author Kane
- */
 public class ClientHandler {
-    
-    private Socket[] client;
-    public static int maxId,numConnects;
+
+    /** One connected client. */
+    public static class Client {
+        public final int id;
+        public final SocketChannel channel;
+        /** Text received that is not yet a whole packet. */
+        public final StringBuilder inbound = new StringBuilder();
+        /** Set once the client has logged in. */
+        public String username;
+        public int loginAttempts;
+        public final long connectedAt = System.currentTimeMillis();
+
+        Client(int id, SocketChannel ch) {
+            this.id = id;
+            channel = ch;
+        }
+    }
+
     public static final int MAX_CONNECTIONS = 1000;
-    
-    public HashMap<Integer,Poll> activePolls;
-    public ArrayList<Integer> recycledIDs;
-    
-    
+    public static int maxId, numConnects;
+
+    private final Client[] client = new Client[MAX_CONNECTIONS];
+    private final HashMap<SocketChannel, Client> byChannel = new HashMap<>();
+    public HashMap<Integer, Poll> activePolls = new HashMap<>();
+    public ArrayList<Integer> recycledIDs = new ArrayList<>();
+    private int nextId;
+
     public ClientHandler() {
         maxId = 0;
-        curId = 0;
         numConnects = 0;
-        fetchPlayers=false;
-        client = new Socket[MAX_CONNECTIONS];
-        activePolls = new HashMap<>();
-        recycledIDs = new ArrayList<>();
-        for (int i=0; i<MAX_CONNECTIONS; i++) {
-            client[i] = null;
-      
-        }
     }
-    
-    /* connect(s):
-        connects a socket to the server
+
+    /* connect(sc):
+        registers a new socket with the server and tells it its id
     */
-    
-    public boolean connect(Socket s) {
-        try {
-            if (numConnects>=MAX_CONNECTIONS) {
-                Main.server.print("Server is full. Connection refused.");
-                sendMessage(s,Packet.TEXT,"REJECT");
-                return false;
-            }
-            int idToAssign=-1;
-           /* if (recycledIDs.size()>0) 
-                idToAssign=recycledIDs.remove(0);
-            else
-                idToAssign = maxId; //or numConnects
-            */
-            
-            idToAssign = curId++;
-            
-            client[idToAssign]=s;
-            Main.server.print("Got connection; Assigned server ID "+idToAssign+" to "+s);
-            sendMessage(idToAssign,Packet.CONNECT,"ACCEPT "+idToAssign);
-            numConnects++;
-            if (numConnects>maxId)
-                maxId=numConnects;
-            if (curId>maxId)
-                maxId=curId;
-            return true;
+    public Client connect(SocketChannel sc) {
+        if (numConnects >= MAX_CONNECTIONS) {
+            Main.server.print("Server is full. Connection refused.");
+            write(sc, new Packet(Packet.TEXT, "9999 REJECT"));
+            return null;
         }
-        catch (IOException e) {
-            return false;
-        }
+        int id = recycledIDs.isEmpty() ? nextId++ : recycledIDs.remove(0);
+        Client c = new Client(id, sc);
+        client[id] = c;
+        byChannel.put(sc, c);
+        numConnects++;
+        if (nextId > maxId)
+            maxId = nextId;
+        Main.server.print("Got connection; assigned server ID " + id + " to " + sc.socket().getRemoteSocketAddress());
+        sendMessage(id, Packet.CONNECT, "ACCEPT " + id);
+        return c;
     }
-    private int curId;
-    
-    public void disconnect(int id) throws IOException {
-        if (recycledIDs.contains(id)) 
+
+    /* disconnect(id):
+        tells a client goodbye and closes its socket
+    */
+    public void disconnect(int id) {
+        Client c = get(id);
+        if (c == null)
             return;
-        try {
-        Main.server.print("Disconnecting "+id+": "+client[id]);
-        sendMessage(id,Packet.DISCONNECT,"OK");
-        client[id].close();
-        remove(id);
-        } catch (NullPointerException e) {
-            //do nothing
-        }
-        /*for (int i=id; i<numConnects-1; i++) {
-            client[id]=client[id+1];
-            sendMessage(id,Packet.CONNECT,"UPDATE "+id);
-        }
-        client[numConnects-1]=null;
-        numConnects--;*/
+        sendMessage(id, Packet.DISCONNECT, "OK");
+        remove(c);
     }
-    
-    //like disconnect but doesn't close socket
-    public void remove(int id) throws IOException {
-        if (recycledIDs.contains(id)) 
+
+    /* remove(c):
+        closes a client's socket and frees its id, without saying goodbye.
+        used when the socket is already dead
+    */
+    public void remove(Client c) {
+        if (c == null || client[c.id] != c)
             return;
-        client[id]=null;
+        Main.server.print("Disconnecting " + c.id + (c.username != null ? " (" + c.username + ")" : ""));
+        client[c.id] = null;
+        byChannel.remove(c.channel);
+        recycledIDs.add(c.id);
         numConnects--;
-    }
-        
-    
-    
-    //methods for sending packets to clients
-    
-    public void sendMessage(int to, String type, String mes) throws IOException {
-        Socket c = getClient(to);
-        if (c==null)
-            return;
-        if (c.isClosed())
-            return;
-        DataOutputStream outStream = new DataOutputStream(c.getChannel().socket().getOutputStream());
-        Packet P = new Packet(type,"12 "+mes);
-        
-        ByteBuffer bytebuf = ByteBuffer.wrap(P.toString().getBytes());
         try {
-            c.getChannel().write(bytebuf);
-        } catch (IOException ex) {
-            //Logger.getLogger(NIOServer.class.getName()).log(Level.SEVERE, null, ex);
+            c.channel.close();
+        } catch (IOException e) { /* already closed */ }
+        if (c.username != null) {
+            Main.game.playerHandler.remove(c.id);
+            String name = c.username;
+            c.username = null;
+            messageToPlayers(name + " has logged out. " + playersOnline() + " online.");
         }
     }
-    
-    
-    public void sendMessage(Socket c, String type, String mes) throws IOException {
-       // Socket c = getClient(to);
-        DataOutputStream outStream = new DataOutputStream(c.getChannel().socket().getOutputStream());
-        Packet P = new Packet(type,"9999 "+mes);
-        
-        ByteBuffer bytebuf = ByteBuffer.wrap(P.toString().getBytes());
+
+    public Client get(int id) {
+        return id >= 0 && id < MAX_CONNECTIONS ? client[id] : null;
+    }
+
+    public Client get(SocketChannel sc) {
+        return byChannel.get(sc);
+    }
+
+    public Socket getClient(int id) {
+        Client c = get(id);
+        return c == null ? null : c.channel.socket();
+    }
+
+    public int numConnects() { return numConnects; }
+
+    public int playersOnline() {
+        int n = 0;
+        for (int i = 0; i < maxId; i++)
+            if (client[i] != null && client[i].username != null)
+                n++;
+        return n;
+    }
+
+    // ------------------------------------------------------------ sending
+
+    public void sendMessage(int to, String type, String mes) {
+        Client c = get(to);
+        if (c != null)
+            write(c.channel, new Packet(type, to + " " + mes));
+    }
+
+    public void sendText(int to, String mes) {
+        sendMessage(to, Packet.TEXT, mes);
+    }
+
+    public void messageToAll(String type, String mes) {
+        for (int i = 0; i < maxId; i++)
+            sendMessage(i, type, mes);
+    }
+
+    /** Send a TEXT packet to everyone who is logged in. */
+    public void messageToPlayers(String mes) {
+        for (int i = 0; i < maxId; i++)
+            if (client[i] != null && client[i].username != null)
+                sendMessage(i, Packet.TEXT, mes);
+    }
+
+    private void write(SocketChannel sc, Packet p) {
+        ByteBuffer buf = ByteBuffer.wrap(p.toString().getBytes(StandardCharsets.UTF_8));
         try {
-            c.getChannel().write(bytebuf);
-        } catch (IOException ex) {
-            //Logger.getLogger(NIOServer.class.getName()).log(Level.SEVERE, null, ex);
+            // packets are tiny; if a client's socket stays full it isn't reading and gets dropped by the next poll
+            for (int tries = 0; buf.hasRemaining() && tries < 20; tries++)
+                if (sc.write(buf) == 0)
+                    Thread.yield();
+        } catch (IOException e) {
+            // the read side notices the dead socket and removes the client
         }
     }
-    
-    
-    public void sendText(int to, String mes) throws IOException {
-        sendMessage(to,Packet.TEXT,mes);
-    }
-    public void sendText(Socket to, String mes) throws IOException {
-        sendMessage(to,Packet.TEXT,mes);
-    }
-    public void messageToAll(String type, String mes) throws IOException {
-        
-        for (int i=0; i<maxId; i++) {
-            sendMessage(i,type,mes);
-        }
-    }
-    
+
+    // -------------------------------------------------------------- polls
+
     /* checkAlivePoll():
         polls all clients to see if they are still connected to the server
-        recycles ids of clients that do not respond
-    
+        clients that do not answer are disconnected
     */
-    public void checkAlivePoll() throws IOException {
-        poll("ALIVE",500);
-        fetchPlayers=true;
+    public void checkAlivePoll() {
+        poll("ALIVE", 10000);
     }
-    
-    public boolean fetchPlayers;
-    
-    
-    
-    public Socket getClient(int id) {
-        return client[id];
-    }
-    
-    public int numConnects() {
-        return numConnects;
-    }
-    
+
     /** poll(msg,tRespond):
      * sends a message to all clients. clients must respond within specified time
-     * 
+     *
      * @param msg: message to broadcast in the poll
      * @param tRespond: number of milliseconds before the poll expires (must be responded to by then)
-    
     */
-    public void poll(String msg, long tRespond) throws IOException {
-        activePolls.put(Poll.pollidcounter,new Poll(msg,tRespond));
+    public void poll(String msg, long tRespond) {
+        if (numConnects == 0)
+            return;
+        Poll p = new Poll(msg, tRespond);
+        activePolls.put(p.pollID(), p);
     }
-    
-    
-    public void checkResponse(String pollResponse) {
-        String words[] = pollResponse.split(" ");
-        int x1 = Integer.parseInt(words[0]);
-        int x2 = Integer.parseInt(words[1]);
-        String resp = Misc.arrayToString(words, 2);
-        Poll P = activePolls.get(x2);
-        P.takeResponse(x1,resp);
-        System.out.println("Poll "+x2+" took response from "+x1);
-    }
-    
-    /* addToRecycled(id):
-        add an id to the list of disconnected clients whose IDs can be reused
-    
-    */
-    public void addToRecycled(int id) throws IOException {
-        try {
-            disconnect(id);
-        } catch (IOException e) {
-            remove(id);
-        }
-        recycledIDs.add((Integer)id);
-        //System.out.println("removing "+id+" and adding to recycled list.");
-        //System.out.println("now have);
-    }
-    
-    
-    
 
+    public void checkResponse(int from, String pollResponse) {
+        String[] words = pollResponse.split(" ", 2);
+        try {
+            Poll p = activePolls.get(Integer.parseInt(words[0]));
+            if (p != null && words.length == 2)
+                p.takeResponse(from, words[1]);
+        } catch (NumberFormatException e) { /* not a poll answer */ }
+    }
+
+    /** Expire polls whose time is up, disconnecting the clients that never answered. */
+    public void expirePolls() {
+        long now = System.currentTimeMillis();
+        Iterator<Poll> it = activePolls.values().iterator();
+        while (it.hasNext()) {
+            Poll p = it.next();
+            if (now >= p.expireTime()) {
+                it.remove();
+                p.expire();
+            }
+        }
+    }
 }

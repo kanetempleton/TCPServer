@@ -1,0 +1,5 @@
+build/
+dist/
+data/
+nbproject/private/
+.DS_Store
