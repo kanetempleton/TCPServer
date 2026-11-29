@@ -22,7 +22,7 @@
     Packets it sends:
         NPC <id> <npc id> CAR|SNAKE|ALIEN <x> <y> <N|S|E|W>    appeared or moved
         NPC <id> <npc id> GONE
-        FX  <id> RUMBLE <x> <y> <ms>                 this volcano erupts in ms
+        FX  <id> RUMBLE <x> <y> <ms> <tiles>         this volcano erupts in ms, and its lava lands on these tiles
         FX  <id> RATTLE <x> <y> <ms>                 a snake comes out of this burrow in ms
         FX  <id> AIM <x> <y> <dir> <length> <ms>     an alien at x,y fires this way in ms
         FX  <id> ZAP <x> <y> <dir> <length>          ...and fires
@@ -76,6 +76,7 @@ public class Hazards {
     private final Random random = new Random();
 
     private final List<long[]> rumbles = new ArrayList<>();   // {x, y, erupts at}
+    private final Map<Integer, List<int[]>> landing = new HashMap<>();   // volcano y * WIDTH + x -> where its lava will land
     private final List<long[]> rattles = new ArrayList<>();   // {x, y, snake out at}
     private final Map<Integer, Integer> hot = new HashMap<>();     // eruption lava: y * WIDTH + x -> the round it hardens
     private final Map<Integer, Integer> stone = new HashMap<>();   // ...then stone: y * WIDTH + x -> the round it crumbles
@@ -90,6 +91,7 @@ public class Hazards {
             sendAll(Packet.NPC, n.id + " GONE");
         npcs.clear();
         rumbles.clear();
+        landing.clear();
         rattles.clear();
         if (!hot.isEmpty() || !stone.isEmpty()) {
             hot.clear();
@@ -113,6 +115,7 @@ public class Hazards {
             }
         }
         rumbles.clear();
+        landing.clear();
         rattles.clear();
         if (!hot.isEmpty() || !stone.isEmpty()) {
             hot.clear();
@@ -165,7 +168,7 @@ public class Hazards {
         for (Npc n : npcs)
             Main.server.clientHandler.sendMessage(me, Packet.NPC, describe(n));
         for (long[] r : rumbles)
-            Main.server.clientHandler.sendMessage(me, Packet.FX, "RUMBLE " + r[0] + " " + r[1] + " " + Math.max(0, r[2] - now));
+            Main.server.clientHandler.sendMessage(me, Packet.FX, "RUMBLE " + r[0] + " " + r[1] + " " + Math.max(0, r[2] - now) + " " + tiles(landing.get((int) (r[1] * World.WIDTH + r[0]))));
         if (!hot.isEmpty() || !stone.isEmpty())
             Main.server.clientHandler.sendMessage(me, Packet.HOT, hotList());
     }
@@ -182,7 +185,7 @@ public class Hazards {
                 room.lava.kill(P, " stepped on a snake!", "SNAKE");
                 return;
             }
-            if (n.kind.equals("ALIEN") && Math.abs(n.x - x) <= 1 && Math.abs(n.y - y) <= 1) {
+            if (n.kind.equals("ALIEN") && Math.abs(n.x - x) + Math.abs(n.y - y) <= 1) {   // right next to it: same tile or a side, not a corner
                 room.lava.kill(P, " got too close to an alien!", "ALIEN");
                 return;
             }
@@ -422,7 +425,9 @@ public class Hazards {
             if (!quiet.isEmpty()) {
                 int[] v = quiet.get(random.nextInt(quiet.size()));
                 rumbles.add(new long[]{v[0], v[1], now + RUMBLE_MS});
-                sendAll(Packet.FX, "RUMBLE " + v[0] + " " + v[1] + " " + RUMBLE_MS);
+                List<int[]> where = target(v[0], v[1]);   // decided now, and shown with the warning
+                landing.put(v[1] * World.WIDTH + v[0], where);
+                sendAll(Packet.FX, "RUMBLE " + v[0] + " " + v[1] + " " + RUMBLE_MS + " " + tiles(where));
             }
         }
         for (long[] r : due(rumbles, now))
@@ -437,8 +442,8 @@ public class Hazards {
         return false;
     }
 
-    /* lava lands on a few tiles within two steps of the volcano, and stays for 3 rounds */
-    private void erupt(int vx, int vy, long now) {
+    /* where a rumbling volcano's lava will land: a few tiles within two steps of it */
+    private List<int[]> target(int vx, int vy) {
         List<int[]> around = new ArrayList<>();
         for (int y = vy - 2; y <= vy + 2; y++)
             for (int x = vx - 2; x <= vx + 2; x++)
@@ -446,10 +451,17 @@ public class Hazards {
                     around.add(new int[]{x, y});
         Collections.shuffle(around, random);
         int n = Math.min(around.size(), Math.min(7, 3 + room.lava.round() / 4));
-        for (int i = 0; i < n; i++) {
-            int[] t = around.get(i);
-            hot.put(t[1] * World.WIDTH + t[0], room.lava.round() + LAVA_ROUNDS);
-        }
+        return new ArrayList<>(around.subList(0, n));
+    }
+
+    /* the lava lands where the warning showed, and stays for 3 rounds */
+    private void erupt(int vx, int vy, long now) {
+        List<int[]> where = landing.remove(vy * World.WIDTH + vx);
+        if (where == null)
+            return;
+        for (int[] t : where)
+            if (room.world.safe(t[0], t[1]))
+                hot.put(t[1] * World.WIDTH + t[0], room.lava.round() + LAVA_ROUNDS);
         sendHot();
         for (Player p : room.players())
             if (room.lava.playingNow(p) && hotAt(p.getX(), p.getY()))
@@ -484,10 +496,10 @@ public class Hazards {
                     sendAll(Packet.NPC, describe(a));
                 }
             }
-            // anyone right next to it gets sliced
+            // anyone right next to it (sharing a side) gets sliced
             if (npcs.contains(a))
                 for (Player p : room.players())
-                    if (room.lava.playingNow(p) && Math.abs(p.getX() - a.x) <= 1 && Math.abs(p.getY() - a.y) <= 1)
+                    if (room.lava.playingNow(p) && Math.abs(p.getX() - a.x) + Math.abs(p.getY() - a.y) <= 1)   // a side, not a corner
                         room.lava.kill(p, " got too close to an alien!", "ALIEN");
         }
     }
@@ -626,6 +638,14 @@ public class Hazards {
     /* "<lava tiles> <stone tiles>", each x,y;x,y;... or NONE */
     private String hotList() {
         return tiles(hot.keySet()) + " " + tiles(stone.keySet());
+    }
+
+    private static String tiles(List<int[]> list) {
+        StringBuilder b = new StringBuilder();
+        if (list != null)
+            for (int[] t : list)
+                b.append(b.length() == 0 ? "" : ";").append(t[0]).append(',').append(t[1]);
+        return b.length() == 0 ? "NONE" : b.toString();
     }
 
     private static String tiles(Iterable<Integer> keys) {

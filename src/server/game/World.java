@@ -145,10 +145,19 @@ public class World {
         ch.sendMessage(p.getServerID(), Packet.MAP, WIDTH + " " + HEIGHT + " " + rows);
     }
 
-    /* every piece of ground reachable from (x, y) without crossing lava, nearest first */
+    /** ground on the map itself, whatever lava or stone is on it right now */
+    public boolean terrain(int x, int y) {
+        char t = tile(x, y);
+        return t == '.' || t == '=' || t == '_' || road(t);
+    }
+
+    /* the ground that's safe right now, among the map's ground reachable from (x, y), nearest first.
+       The search goes by the map itself: a volcano's lava or stone on (x, y) or in the way doesn't
+       hide the rest of the map. (It used to, and when an eruption landed on the spawn, the game
+       found no ground for its lava and whole rounds went by with none.) */
     public List<int[]> ground(int x, int y) {
         List<int[]> out = new ArrayList<>();
-        if (!safe(x, y))
+        if (!terrain(x, y))
             return out;
         boolean[][] seen = new boolean[HEIGHT][WIDTH];
         ArrayDeque<int[]> queue = new ArrayDeque<>();
@@ -156,10 +165,11 @@ public class World {
         queue.add(new int[]{x, y});
         while (!queue.isEmpty()) {
             int[] t = queue.poll();
-            out.add(t);
+            if (safe(t[0], t[1]))
+                out.add(t);
             int[][] next = {{t[0] + 1, t[1]}, {t[0] - 1, t[1]}, {t[0], t[1] + 1}, {t[0], t[1] - 1}};
             for (int[] n : next)
-                if (safe(n[0], n[1]) && !seen[n[1]][n[0]]) {
+                if (terrain(n[0], n[1]) && !seen[n[1]][n[0]]) {
                     seen[n[1]][n[0]] = true;
                     queue.add(n);
                 }
@@ -169,7 +179,7 @@ public class World {
 
     /* the nearest piece of ground to (x, y) with nobody on it */
     private int[] freeSpot(int x, int y, Player P) {
-        List<int[]> spots = safe(x, y) ? ground(x, y) : ground(spawnX(), spawnY());
+        List<int[]> spots = terrain(x, y) ? ground(x, y) : ground(spawnX(), spawnY());
         for (int[] s : spots)
             if ((room.lava.ghost(P) || solidAt(s[0], s[1], P) == null) && !room.hazards.blocks(s[0], s[1]) && !room.lava.hotAt(s[0], s[1]))
                 return s;

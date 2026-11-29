@@ -52,9 +52,9 @@ In single player you pick the world before each game. In multiplayer it's picked
 | 1 | Meadow | Nothing. The original map. |
 | 2 | Winter | Ice instead of water. Step onto it and you slide, and can't steer, until you reach snow or hit something. |
 | 3 | Desert | Snake burrows. One rattles, then a snake comes out and hunts the nearest player for a few seconds. Touch it, or let it reach you, and it bites. More snakes as the rounds go up. |
-| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, then erupt, dropping lava on tiles up to two steps away. That lava stays for 3 rounds, then hardens into stone nobody can walk on for 3 more rounds, then crumbles. |
+| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, with the tiles their lava will land on marked, then erupt, dropping lava on those tiles (up to two steps away). That lava stays for 3 rounds, then hardens into stone nobody can walk on for 3 more rounds, then crumbles. |
 | 5 | City | Two-lane roads, one way per lane, driving on the right, with cars on them all the time. Cars keep to their lanes, turn at crossings and swing into the other lane at the end of a road, so they never meet head on. A car shoves anyone in its way one tile along its lane; if that tile is a wall, you're crushed. The push that pins you against a wall gives you one car step to get away. More cars as the rounds go up. |
-| 6 | Moon | Hardly any gravity: you take a step every 240 ms instead of every 110. From round 6 an alien lands, and another every five rounds. Aliens walk toward you and slice you if you get next to one. Line up with one and it takes aim (a dashed red line) and fires a laser down that row or column. |
+| 6 | Moon | Hardly any gravity: you take a step every 240 ms instead of every 110. From round 6 an alien lands, and another every five rounds. Aliens walk toward you and slice you if you step right next to one (sharing a side; corners don't count). Line up with one and it takes aim (a dashed red line) and fires a laser down that row or column, which stops at the first rock or crater. |
 
 The maps are in `src/server/game/Worlds.java`, the creatures and volcanoes in `src/server/game/Hazards.java`.
 
@@ -126,7 +126,7 @@ Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java` and `Hazards.ja
 | `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER`, `CAR` or `LEFT` |
 | `OVER` | server | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |
 | `NPC` | server | `<npc id> CAR\|SNAKE\|ALIEN <x> <y> <N\|S\|E\|W>`: one appeared or moved; `<npc id> GONE`: it left |
-| `FX` | server | `RUMBLE <x> <y> <ms>`: a volcano erupts in ms. `RATTLE <x> <y> <ms>`: a snake comes out of this burrow in ms. `AIM <x> <y> <dir> <length> <ms>`: an alien fires this way in ms. `ZAP <x> <y> <dir> <length>`: it fires |
+| `FX` | server | `RUMBLE <x> <y> <ms> <tiles>`: a volcano erupts in ms, and its lava lands on these tiles. `RATTLE <x> <y> <ms>`: a snake comes out of this burrow in ms. `AIM <x> <y> <dir> <length> <ms>`: an alien fires this way in ms. `ZAP <x> <y> <dir> <length>`: it fires |
 | `HOT` | server | `<lava> <stone>`: where eruptions' lava is, and where it has hardened into stone; each `x,y;x,y;...` or `NONE` |
 
 ## Run it
