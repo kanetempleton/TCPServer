@@ -29,9 +29,35 @@ support it, and they play together.
   congratulations banner if you broke it. With others: "NAME WINS! Survived X rounds" (players who die in the
   same final round share it), and the record for the most rounds survived, by whom, against how many players, and
   when. Logging out mid-game counts as dying.
-- Records are kept in `<data dir>/lava_records.txt`.
+- Players are solid: you can't walk onto a tile someone else is standing on. The dead and the spectators are
+  ghosts and walk through everyone.
+- From round 16 of a multiplayer game, pushing is on (the chat says so): walk into a player and you shove them one
+  tile, into the lava if that's where it goes. If they walk back into you at the same time, the pushes cancel
+  and nobody moves.
+- Records are kept per world in `<data dir>/lava_records.txt`, one line per world.
 
-The rules are the same alone or with others, and the same on every client.
+The rules are the same on every client.
+
+### Six worlds
+
+Alone, you pick the world before each game. With others, it's picked at random.
+
+| | World | What else is out to get you |
+|---|---|---|
+| 1 | Meadow | Nothing. The original map. |
+| 2 | Winter | Ice instead of water. Step onto it and you slide, and can't steer, until you reach snow or hit something. |
+| 3 | Desert | Snake burrows. One rattles, then a snake comes out and hunts the nearest player for a few seconds. Touch it, or let it reach you, and it bites. More snakes as the rounds go up. |
+| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, then erupt, dropping lava on tiles up to two steps away. |
+| 5 | City | Roads with cars on them, always. A car shoves anyone in its way one tile along the road. More cars as the rounds go up. |
+| 6 | Moon | Hardly any gravity: you take a step every 240 ms instead of every 110. From round 6 an alien lands, and another every five rounds. Aliens walk toward you and slice you if you get next to one. Line up with one and it takes aim (a dashed red line) and fires a laser down that row or column. |
+
+The maps are in `src/server/game/Worlds.java`, the creatures and volcanoes in `src/server/game/Hazards.java`.
+
+### Guests
+
+The Guest button logs in without an account. The server picks a name like `Guest4821`. Nothing is saved, and if a
+guest sets a record it goes under that name, not one they chose. New account names starting with `Guest` are
+refused, so a guest name can't be taken.
 
 ## The protocol
 
@@ -59,6 +85,7 @@ server -> client   [%[ 0004 8 DCONNECT 0 OK ]%]
 |---|---|---|
 | `CONNECT` | server | Sent on connecting: `ACCEPT <your id>` |
 | `LOGIN` | client | `username;;password`. A username nobody has used becomes a new account. |
+| `GUEST` | client | No data: log in as a guest (2026). |
 | `WELCOME` / `REJECT` | server | Login accepted / refused, with the reason |
 | `TEXT` | both | A line of text. The server announces logins and logouts this way. |
 | `POLL` | both | The server asks `<poll id> ALIVE` once a minute; a client that does not answer `<poll id> HELLO` within ten seconds is disconnected. |
@@ -69,22 +96,28 @@ Added in 2026 for the world (`src/server/game/World.java`):
 | Type | Direction | Data after the id |
 |---|---|---|
 | `YOU` | server | Your player id |
-| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `#` rock, `~` water, `.` grass, `=` path |
+| `WORLD` | server | `<1-6> <name> <step ms>`: which world everyone is in, sent before its `MAP`, and how often you may step in it |
+| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `.` ground, `=` path or road, `_` ice, `L` lava river (walkable, deadly), and blocked: `#` rock or building, `~` water, `T` tree or cactus, `V` volcano, `o` snake burrow, `O` crater |
 | `PLAYER` | server | `<player id> <name> <x> <y>`: a player appeared or moved |
 | `LEAVE` | server | `<player id>`: a player left |
-| `MOVE` | client | `N`, `S`, `E` or `W`: one step. The server checks the tile and allows a step every 110 ms. |
+| `MOVE` | client | `N`, `S`, `E` or `W`: one step. The server checks the tile and the other players, and allows a step every 110 ms (240 on the moon). |
 | `CHAT` | both | From a client, the text; from the server, `<name> <text>`. Up to 80 characters; `[`, `]` and `%` are removed so nobody can type a packet boundary. |
 
-Positions are saved in the account file (line 2, `x y`) when a player leaves.
+Positions are saved in the account file (line 2, `world x y`) when a player leaves, and used again if the
+player comes back to the same world.
 
-Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java`), all from the server:
+Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java` and `Hazards.java`):
 
-| Type | Data after the id |
-|---|---|
-| `PHASE` | `<phase> <round> <ms left> <alive> <playing>`. Phases: `IDLE` (nobody online), `LOBBY` (next game counting down), `READY`, `BUBBLE`, `CALM` (the bubbling stopped), `LAVA`, `OVER` |
-| `TILES` | `BUBBLE`, `LAVA` or `NONE`, then the tiles as `x,y;x,y;...` |
-| `ALIVE` | `<player id> 1` or `<player id> 0`: in the game, or dead or spectating |
-| `OVER` | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |
+| Type | Direction | Data after the id |
+|---|---|---|
+| `PHASE` | server | `<phase> <round> <ms left> <alive> <playing>`. Phases: `IDLE` (nobody online), `PICK` (waiting for the solo player to pick a world), `LOBBY` (next game counting down), `READY`, `BUBBLE`, `CALM` (the bubbling stopped), `LAVA`, `OVER` |
+| `PICK` | client | `<1-6>`: the solo player picks a world |
+| `TILES` | server | `BUBBLE`, `LAVA` or `NONE`, then the tiles as `x,y;x,y;...` |
+| `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER` or `LEFT` |
+| `OVER` | server | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |
+| `NPC` | server | `<npc id> CAR\|SNAKE\|ALIEN <x> <y> <N\|S\|E\|W>`: one appeared or moved; `<npc id> GONE`: it left |
+| `FX` | server | `RUMBLE <x> <y> <ms>`: a volcano erupts in ms. `RATTLE <x> <y> <ms>`: a snake comes out of this burrow in ms. `AIM <x> <y> <dir> <length> <ms>`: an alien fires this way in ms. `ZAP <x> <y> <dir> <length>`: it fires |
+| `HOT` | server | Where an eruption's lava is: `x,y;x,y;...`, or `NONE` |
 
 ## Run it
 
@@ -97,6 +130,10 @@ Needs a JDK (11+).
 ```
 
 Accounts are files in `data/users/`, one per user, holding a salted PBKDF2 hash of the password.
+
+Two settings for testing, passed to Java as `-D` options: `-Dlava.firstRound=7` starts every game at round 7
+(to see the moon's aliens without surviving five rounds first), and `-Dlava.pushingRound=1` turns pushing on from
+the first round.
 
 Console commands, typed into the server's terminal:
 
@@ -120,7 +157,9 @@ src/server/
   PacketHandler.java   what each packet type does
   Embedded.java        runs the server inside another Java program (used by the JBend demo)
   game/World.java      the map, movement, chat, saved positions (2026)
-  game/Lava.java       The Floor Is Lava: rounds, tiles, deaths, spectators, records (2026)
+  game/Lava.java       The Floor Is Lava: rounds, tiles, deaths, spectators, picking a world, records (2026)
+  game/Worlds.java     the six maps (2026)
+  game/Hazards.java    cars, snakes, volcanoes, aliens (2026)
   game/login/          LoginHandler, User
   game/entity/         Entity, Player, the managers (the beginnings of a game)
   command/             the console commands

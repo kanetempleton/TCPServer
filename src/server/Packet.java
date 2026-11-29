@@ -38,6 +38,12 @@ public class Packet {
     public static final String TILES = "TILES";
     public static final String ALIVE = "ALIVE";
     public static final String OVER = "OVER";
+    public static final String WORLD = "WORLD";     // the six worlds (2026)
+    public static final String PICK = "PICK";
+    public static final String NPC = "NPC";
+    public static final String FX = "FX";
+    public static final String HOT = "HOT";
+    public static final String GUEST = "GUEST";
 
     public static final String OPEN = "[%[", CLOSE = "]%]";
     /** Longest packet the server will accept, in characters. */

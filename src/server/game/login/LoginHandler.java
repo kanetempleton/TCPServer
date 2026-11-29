@@ -52,6 +52,10 @@ public class LoginHandler {
             handler.disconnect(from);
             return;
         }
+        if (user.toLowerCase().startsWith("guest") && !new File(accountPath(user)).exists()) {
+            handler.sendMessage(from, Packet.LOGIN_REJECT, "Names starting with Guest are for guests.");
+            return;
+        }
         if (Main.game.playerHandler.isOnline(user)) {
             handler.sendMessage(from, Packet.LOGIN_REJECT, "That account is already logged in.");
             return;
@@ -84,6 +88,28 @@ public class LoginHandler {
         } else {
             handler.sendMessage(from, Packet.LOGIN_REJECT, "Invalid password.");
         }
+    }
+
+    /* guest(from): play without an account. You get a name like Guest4821; nothing
+       is saved, and a record you set goes under that name, not one you chose. */
+    public static void guest(int from) {
+        ClientHandler handler = Main.server.clientHandler;
+        ClientHandler.Client c = handler.get(from);
+        if (c == null)
+            return;
+        if (c.username != null) {
+            handler.sendMessage(from, Packet.LOGIN_ACCEPT, "Already logged in.");
+            return;
+        }
+        String name;
+        do {
+            name = "Guest" + (1000 + random.nextInt(9000));
+        } while (Main.game.playerHandler.isOnline(name) || new File(accountPath(name)).exists());
+        Player P = new Player(name, from);
+        P.guest = true;
+        handler.sendMessage(from, Packet.LOGIN_ACCEPT, "Playing as " + name + ".");
+        login(P, c);
+        handler.sendText(from, "You're " + name + ". Log in with a name and password to put your own name on the records.");
     }
 
     public static void createAccount(String user, String pass) {

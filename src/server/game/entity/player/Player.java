@@ -17,6 +17,11 @@ public class Player extends Entity {
     public long lastMove, lastChat; // rate limits, see World
     public boolean alive, inGame;   // THE FLOOR IS LAVA: playing this game, and still alive
     public int roundsSurvived;
+    public boolean guest;           // logged in without an account: nothing is saved
+    public char lastDir;            // the last way they tried to walk, and when (pushing back, World.move)
+    public long lastDirAt;
+    public char slideDir;           // sliding on ice this way, 0 if not
+    public long slideNext;
 
     public Player(String name, int sID) {
         super(Main.game.entityManager.getIndex());

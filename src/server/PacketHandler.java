@@ -4,6 +4,7 @@
  */
 package server;
 
+import server.game.Lava;
 import server.game.World;
 import server.game.entity.player.Player;
 import server.game.login.LoginHandler;
@@ -38,14 +39,19 @@ public class PacketHandler {
             }
             print("Login request from " + from.id + ": " + words[0].trim());
             LoginHandler.check(new User(words[0].trim(), words[1], from.id));
+        } else if (type.equalsIgnoreCase(Packet.GUEST)) {
+            print("Guest login from " + from.id);
+            LoginHandler.guest(from.id);
         } else if (type.equalsIgnoreCase(Packet.POLL)) {
             Main.server.clientHandler.checkResponse(from.id, P.getText());
-        } else if (type.equalsIgnoreCase(Packet.MOVE) || type.equalsIgnoreCase(Packet.CHAT)) {
+        } else if (type.equalsIgnoreCase(Packet.MOVE) || type.equalsIgnoreCase(Packet.CHAT) || type.equalsIgnoreCase(Packet.PICK)) {
             Player p = from.username == null ? null : Main.game.playerHandler.get(from.id);
             if (p == null)
                 return; // the world is for logged-in players only
             if (type.equalsIgnoreCase(Packet.MOVE))
                 World.move(p, P.getText().trim().toUpperCase());
+            else if (type.equalsIgnoreCase(Packet.PICK))
+                Lava.pick(p, P.getText());
             else
                 World.chat(p, P.getText());
         } else if (type.equalsIgnoreCase(Packet.TEXT)) {
