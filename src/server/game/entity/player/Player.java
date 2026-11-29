@@ -14,6 +14,7 @@ public class Player extends Entity {
     private final int serverID;
     private int worldID;
     private int entitySlot;
+    public long lastMove, lastChat; // rate limits, see World
 
     public Player(String name, int sID) {
         super(Main.game.entityManager.getIndex());
@@ -32,6 +33,11 @@ public class Player extends Entity {
     public int getServerID() { return serverID; }
     public int getGameID() { return worldID; }
     public int getEntitySlot() { return entitySlot; }
+
+    public void setPosition(int x, int y) {
+        posX = x;
+        posY = y;
+    }
 
     public void setGameID(int id) {
         worldID = id;

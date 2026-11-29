@@ -98,6 +98,9 @@ public class ClientHandler {
             c.channel.close();
         } catch (IOException e) { /* already closed */ }
         if (c.username != null) {
+            server.game.entity.player.Player p = Main.game.playerHandler.get(c.id);
+            if (p != null)
+                server.game.World.leave(p);
             Main.game.playerHandler.remove(c.id);
             String name = c.username;
             c.username = null;

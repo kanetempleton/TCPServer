@@ -26,6 +26,13 @@ public class Packet {
     public static final String LOGIN = "LOGIN";
     public static final String LOGIN_ACCEPT = "WELCOME";
     public static final String LOGIN_REJECT = "REJECT";
+    // added in 2026, for the world (see game/World.java)
+    public static final String MOVE = "MOVE";
+    public static final String CHAT = "CHAT";
+    public static final String YOU = "YOU";
+    public static final String MAP = "MAP";
+    public static final String PLAYER = "PLAYER";
+    public static final String LEAVE = "LEAVE";
 
     public static final String OPEN = "[%[", CLOSE = "]%]";
     /** Longest packet the server will accept, in characters. */

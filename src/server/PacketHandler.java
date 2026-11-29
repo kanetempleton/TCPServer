@@ -4,6 +4,8 @@
  */
 package server;
 
+import server.game.World;
+import server.game.entity.player.Player;
 import server.game.login.LoginHandler;
 import server.game.login.User;
 
@@ -38,6 +40,14 @@ public class PacketHandler {
             LoginHandler.check(new User(words[0].trim(), words[1], from.id));
         } else if (type.equalsIgnoreCase(Packet.POLL)) {
             Main.server.clientHandler.checkResponse(from.id, P.getText());
+        } else if (type.equalsIgnoreCase(Packet.MOVE) || type.equalsIgnoreCase(Packet.CHAT)) {
+            Player p = from.username == null ? null : Main.game.playerHandler.get(from.id);
+            if (p == null)
+                return; // the world is for logged-in players only
+            if (type.equalsIgnoreCase(Packet.MOVE))
+                World.move(p, P.getText().trim().toUpperCase());
+            else
+                World.chat(p, P.getText());
         } else if (type.equalsIgnoreCase(Packet.TEXT)) {
             print("Client " + from.id + " says: " + P.getText());
         }

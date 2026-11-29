@@ -4,6 +4,9 @@
  */
 package server.game.entity.player;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import server.Main;
 
 public class PlayerHandler {
@@ -22,6 +25,22 @@ public class PlayerHandler {
                 return;
             }
         }
+    }
+
+    /** The player client {@code serverID} is playing, or null. */
+    public synchronized Player get(int serverID) {
+        for (Player p : players)
+            if (p != null && p.getServerID() == serverID)
+                return p;
+        return null;
+    }
+
+    public synchronized List<Player> players() {
+        List<Player> out = new ArrayList<>();
+        for (Player p : players)
+            if (p != null)
+                out.add(p);
+        return out;
     }
 
     /** Log out the player that client {@code serverID} was playing, if any. */

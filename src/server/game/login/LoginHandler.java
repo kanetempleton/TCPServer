@@ -19,6 +19,7 @@ import javax.crypto.spec.PBEKeySpec;
 import server.ClientHandler;
 import server.Main;
 import server.Packet;
+import server.game.World;
 import server.game.entity.player.Player;
 import server.util.FileHandler;
 
@@ -68,17 +69,17 @@ public class LoginHandler {
             login(new Player(user, from), c);
             return;
         }
-        String stored = FileHandler.loadFileAsString(accountPath(user)).trim();
+        String stored = FileHandler.loadFileAsString(accountPath(user)).split("\n")[0].trim(); // line 2 is the position
         boolean ok;
         if (stored.startsWith("pbkdf2$")) {
             ok = matches(pass, stored);
         } else {
             ok = MessageDigest.isEqual(pass.getBytes(), stored.getBytes()); // a 2019 plain-text file
             if (ok)
-                createAccount(user, pass); // rewrite it hashed
+                createAccount(user, pass); // rewrite it hashed (position starts over at the spawn)
         }
         if (ok) {
-            handler.sendMessage(from, Packet.LOGIN_ACCEPT, "<client data>");
+            handler.sendMessage(from, Packet.LOGIN_ACCEPT, "Welcome back.");
             login(new Player(user, from), c);
         } else {
             handler.sendMessage(from, Packet.LOGIN_REJECT, "Invalid password.");
@@ -96,6 +97,7 @@ public class LoginHandler {
     private static void login(Player P, ClientHandler.Client c) {
         c.username = P.getName();
         Main.game.playerHandler.add(P);
+        World.join(P);
         Main.server.clientHandler.messageToPlayers(P.getName() + " has logged in. " + Main.server.clientHandler.playersOnline() + " online.");
     }
 

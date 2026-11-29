@@ -5,10 +5,14 @@ format I made up, a login system, and a console. The client half is [kanetemplet
 
 **See it run:** https://kanetempleton.com/JBend/demo/game2018/ (the page shows every packet as it crosses the wire)
 
-The game never got past the login screen. The client logs in and arrives at a screen that says "render gameplay
-here". I am keeping it public because the networking underneath is real, and because everything I built later
+In 2019 the game never got past the login screen: the client logged in and arrived at a screen that said "render
+gameplay here". The networking underneath was real, though, and everything I built later
 ([JBend](https://github.com/kanetempleton/JBend), the C game server, the MMO server) started as an attempt to do
 this part properly.
+
+The 2026 release finally adds the world the 2019 version was building toward: one shared map, players walking on
+it, and chat, in the same packet format. Both the original Swing client and the browser port support it, and they
+play together.
 
 ## The protocol
 
@@ -40,6 +44,19 @@ server -> client   [%[ 0004 8 DCONNECT 0 OK ]%]
 | `TEXT` | both | A line of text. The server announces logins and logouts this way. |
 | `POLL` | both | The server asks `<poll id> ALIVE` once a minute; a client that does not answer `<poll id> HELLO` within ten seconds is disconnected. |
 | `DCONNECT` | both | The client asks to leave; the server answers `OK` and closes. |
+
+Added in 2026 for the world (`src/server/game/World.java`):
+
+| Type | Direction | Data after the id |
+|---|---|---|
+| `YOU` | server | Your player id |
+| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `#` rock, `~` water, `.` grass, `=` path |
+| `PLAYER` | server | `<player id> <name> <x> <y>`: a player appeared or moved |
+| `LEAVE` | server | `<player id>`: a player left |
+| `MOVE` | client | `N`, `S`, `E` or `W`: one step. The server checks the tile and allows a step every 110 ms. |
+| `CHAT` | both | From a client, the text; from the server, `<name> <text>`. Up to 80 characters; `[`, `]` and `%` are removed so nobody can type a packet boundary. |
+
+Positions are saved in the account file (line 2, `x y`) when a player leaves.
 
 ## Run it
 
@@ -74,6 +91,7 @@ src/server/
   Packet.java          the packet format: build, parse, split a stream into packets
   PacketHandler.java   what each packet type does
   Embedded.java        runs the server inside another Java program (used by the JBend demo)
+  game/World.java      the map, movement, chat, saved positions (2026)
   game/login/          LoginHandler, User
   game/entity/         Entity, Player, the managers (the beginnings of a game)
   command/             the console commands
@@ -100,4 +118,5 @@ classes, the same packets on the wire, and the 2018 desktop client still connect
 - **CPU.** The server loop woke up a thousand times a second and the game thread was `while (true) {}`. Both now
   sleep when there is nothing to do.
 - **Configuration.** Port, bind address and data directory are arguments instead of constants.
-- Logins and logouts are announced to logged-in players, so two clients can see each other arrive.
+- Logins and logouts are announced to logged-in players.
+- **The world:** a shared map with walking, chat and saved positions. See the protocol tables above.
