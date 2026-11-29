@@ -33,6 +33,11 @@ public class Packet {
     public static final String MAP = "MAP";
     public static final String PLAYER = "PLAYER";
     public static final String LEAVE = "LEAVE";
+    // THE FLOOR IS LAVA (see game/Lava.java)
+    public static final String PHASE = "PHASE";
+    public static final String TILES = "TILES";
+    public static final String ALIVE = "ALIVE";
+    public static final String OVER = "OVER";
 
     public static final String OPEN = "[%[", CLOSE = "]%]";
     /** Longest packet the server will accept, in characters. */

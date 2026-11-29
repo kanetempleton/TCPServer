@@ -1,9 +1,12 @@
-# TCPServer
+# TCPServer: The Floor Is Lava
 
-The server half of the first multiplayer game I tried to write, in December 2018: a Java NIO server with a packet
+The server for **The Floor Is Lava**, a multiplayer survival game: tiles bubble, go quiet, then turn to lava under
+anyone still standing on them, and the last player alive wins.
+
+It started as the server half of the first multiplayer game I tried to write, in December 2018: a Java NIO server with a packet
 format I made up, a login system, and a console. The client half is [kanetempleton/client](https://github.com/kanetempleton/client).
 
-**See it run:** https://kanetempleton.com/JBend/demo/game2018/ (the page shows every packet as it crosses the wire)
+**Play it:** https://kanetempleton.com/play/java-game (the page shows every packet as it crosses the wire)
 
 In 2019 the game never got past the login screen: the client logged in and arrived at a screen that said "render
 gameplay here". The networking underneath was real, though, and everything I built later
@@ -11,8 +14,24 @@ gameplay here". The networking underneath was real, though, and everything I bui
 this part properly.
 
 The 2026 release finally adds the world the 2019 version was building toward: one shared map, players walking on
-it, and chat, in the same packet format. Both the original Swing client and the browser port support it, and they
-play together.
+it, and chat, in the same packet format. Then it became a game. Both the original Swing client and the browser port
+support it, and they play together.
+
+## The game
+
+- A game starts a few seconds after someone is online. Anyone who logs in while a game is running watches it as a
+  ghost and plays in the next one.
+- Each round: a short pause, then some tiles bubble for a few seconds, go still and look normal again, and then
+  turn to lava. Anyone on a lava tile dies, and so does anyone who walks onto one while it is hot.
+- Round 1 melts 8 tiles and each round melts 4 more, up to 70% of the floor. Tiles within two steps of a living
+  player are four times as likely to be picked. The warnings get shorter each round.
+- The game ends when everyone is dead. Alone: "You survived X rounds!" and the world record, with a
+  congratulations banner if you broke it. With others: "NAME WINS! Survived X rounds" (players who die in the
+  same final round share it), and the record for the most rounds survived, by whom, against how many players, and
+  when. Logging out mid-game counts as dying.
+- Records are kept in `<data dir>/lava_records.txt`.
+
+The rules are the same alone or with others, and the same on every client.
 
 ## The protocol
 
@@ -58,6 +77,15 @@ Added in 2026 for the world (`src/server/game/World.java`):
 
 Positions are saved in the account file (line 2, `x y`) when a player leaves.
 
+Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java`), all from the server:
+
+| Type | Data after the id |
+|---|---|
+| `PHASE` | `<phase> <round> <ms left> <alive> <playing>`. Phases: `IDLE` (nobody online), `LOBBY` (next game counting down), `READY`, `BUBBLE`, `CALM` (the bubbling stopped), `LAVA`, `OVER` |
+| `TILES` | `BUBBLE`, `LAVA` or `NONE`, then the tiles as `x,y;x,y;...` |
+| `ALIVE` | `<player id> 1` or `<player id> 0`: in the game, or dead or spectating |
+| `OVER` | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |
+
 ## Run it
 
 Needs a JDK (11+).
@@ -92,6 +120,7 @@ src/server/
   PacketHandler.java   what each packet type does
   Embedded.java        runs the server inside another Java program (used by the JBend demo)
   game/World.java      the map, movement, chat, saved positions (2026)
+  game/Lava.java       The Floor Is Lava: rounds, tiles, deaths, spectators, records (2026)
   game/login/          LoginHandler, User
   game/entity/         Entity, Player, the managers (the beginnings of a game)
   command/             the console commands
@@ -120,3 +149,5 @@ classes, the same packets on the wire, and the 2018 desktop client still connect
 - **Configuration.** Port, bind address and data directory are arguments instead of constants.
 - Logins and logouts are announced to logged-in players.
 - **The world:** a shared map with walking, chat and saved positions. See the protocol tables above.
+- **The game:** The Floor Is Lava. It runs on the selector thread, ticked between selects (which now wait at most
+  50 ms), so it shares no state with another thread.

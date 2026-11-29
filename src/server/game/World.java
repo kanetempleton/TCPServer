@@ -78,12 +78,14 @@ public class World {
             if (other != P)
                 ch.sendMessage(me, Packet.PLAYER, describe(other));
         broadcast(Packet.PLAYER, describe(P));
+        Lava.joined(P);
     }
 
     /* leave(P):
         a player has logged out or dropped: save where they were, tell everyone
     */
     public static void leave(Player P) {
+        Lava.left(P);
         savePosition(P);
         for (Player other : Main.game.playerHandler.players())
             if (other != P)
@@ -110,6 +112,7 @@ public class World {
         P.lastMove = now;
         P.setPosition(x, y);
         broadcast(Packet.PLAYER, describe(P));
+        Lava.moved(P);
     }
 
     /* chat(P, text):

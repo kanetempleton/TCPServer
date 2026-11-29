@@ -15,6 +15,8 @@ public class Player extends Entity {
     private int worldID;
     private int entitySlot;
     public long lastMove, lastChat; // rate limits, see World
+    public boolean alive, inGame;   // THE FLOOR IS LAVA: playing this game, and still alive
+    public int roundsSurvived;
 
     public Player(String name, int sID) {
         super(Main.game.entityManager.getIndex());

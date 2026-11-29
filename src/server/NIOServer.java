@@ -78,7 +78,7 @@ public class NIOServer implements Runnable {
                 startConsole();
 
             while (!killServer) {
-                selector.select(250);
+                selector.select(50);   // often enough for the lava's timing
                 Iterator<SelectionKey> it = selector.selectedKeys().iterator();
                 while (it.hasNext()) {
                     SelectionKey key = it.next();
@@ -152,6 +152,7 @@ public class NIOServer implements Runnable {
     private void tick() {
         long cur = System.currentTimeMillis();
         clientHandler.expirePolls();
+        server.game.Lava.tick(cur);
         if (cur - lastTime < 1000)
             return;
         lastTime = cur;
