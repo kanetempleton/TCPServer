@@ -10,7 +10,8 @@
 
     There are six worlds (Worlds.java), each with something else trying to
     kill you (Hazards.java). Alone, you pick the world and play for its world
-    record. With others, the world is picked at random, the last one standing
+    record. With others, the lobby votes on the world (a tie is settled at
+    random among the tied worlds, and no votes at all means any world), the last one standing
     wins, and from round 16 you can shove each other (World.java).
 
     Everything here runs on the server thread (NIOServer calls tick() from its
@@ -18,7 +19,8 @@
 
     Packets:
         client -> server
-            PICK  <id> <1-6>                    the solo player picks a world
+            PICK  <id> <1-6>                    the solo player picks a world. In the multiplayer
+                                                lobby, it's your vote for the next world (0 takes it back).
         server -> client
             PHASE <id> <phase> <round> <ms left> <alive> <playing>
                   phase: IDLE, PICK (waiting for the solo player to pick a world),
@@ -129,6 +131,7 @@ public class Lava {
                 for (Player p : online) {
                     p.alive = true;    // between games nobody is a ghost but those who chose to watch
                     p.ready = false;
+                    p.vote = -1;
                     if (p.autoSpectate)
                         p.spectating = p.autoSpectate = false;   // they came in during that game: now they can play
                 }
@@ -152,7 +155,7 @@ public class Lava {
             room.message("Pick a world to play in.");
         } else {
             setPhase(Phase.WAIT, 0);
-            room.message("Click Ready when you're ready to play. The game starts when everyone is.");
+            room.message("Vote for a world, and click Ready when you're ready to play. The game starts when everyone is.");
         }
     }
 
@@ -191,18 +194,23 @@ public class Lava {
         P.spectating = on;
         P.autoSpectate = false;
         P.ready = false;
+        P.vote = -1;   // only players vote
         if (!on)
             room.world.unstack();   // solid again: off anyone they were standing on
         room.message(P.getName() + (on ? " is spectating." : " is playing."));
         room.roster();
     }
 
-    /* the solo player picked world n (1 to 6) */
+    /* PICK n (1 to 6): alone, the world you'll play; in the multiplayer lobby, your vote (0 takes it back) */
     public void pick(Player P, String n) {
         int w;
         try {
             w = Integer.parseInt(n.trim()) - 1;
         } catch (NumberFormatException e) {
+            return;
+        }
+        if (!room.solo) {
+            vote(P, w);
             return;
         }
         if (w < 0 || w >= Worlds.COUNT || !room.solo || !(phase == Phase.PICK || phase == Phase.LOBBY && picked >= 0))
@@ -213,8 +221,44 @@ public class Lava {
         setPhase(Phase.LOBBY, SOLO_LOBBY_MS);
     }
 
+    /* a vote in the multiplayer lobby: any time before the game starts, ready or not */
+    private void vote(Player P, int w) {
+        if (w < -1 || w >= Worlds.COUNT || P.spectating || !(phase == Phase.WAIT || phase == Phase.LOBBY) || P.vote == w)
+            return;
+        P.vote = w;
+        if (w >= 0)
+            room.message(P.getName() + " votes for the " + Worlds.NAMES[w] + ".");
+        room.roster();
+    }
+
+    /* the players' votes decide the world: the most votes wins, a tie is settled at random among the tied
+       worlds, and if nobody voted it's any world */
+    private int voted(List<Player> online) {
+        int[] count = new int[Worlds.COUNT];
+        int most = 0;
+        for (Player p : online)
+            if (p.vote >= 0)
+                most = Math.max(most, ++count[p.vote]);
+        if (most == 0) {
+            int w = random.nextInt(Worlds.COUNT);
+            room.message("Nobody voted, so it's the " + Worlds.NAMES[w] + ".");
+            return w;
+        }
+        List<Integer> tied = new ArrayList<>();
+        StringBuilder tally = new StringBuilder();
+        for (int w = 0; w < Worlds.COUNT; w++) {
+            if (count[w] == most)
+                tied.add(w);
+            if (count[w] > 0)
+                tally.append(tally.length() == 0 ? "" : ", ").append(Worlds.NAMES[w]).append(' ').append(count[w]);
+        }
+        int w = tied.get(random.nextInt(tied.size()));
+        room.message("Votes: " + tally + ". " + (tied.size() > 1 ? "A tie, settled at random: the " + Worlds.NAMES[w] + "." : "The " + Worlds.NAMES[w] + " wins."));
+        return w;
+    }
+
     private void startGame(List<Player> online) {
-        int w = room.solo && picked >= 0 ? picked : random.nextInt(Worlds.COUNT);
+        int w = room.solo ? (picked >= 0 ? picked : random.nextInt(Worlds.COUNT)) : voted(online);
         picked = -1;
         if (w != room.world.current())
             room.world.setWorld(w);

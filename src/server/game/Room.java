@@ -2,6 +2,9 @@
     THE FLOOR IS LAVA: one game, with its own world, its own players and its
     own clock. Written by Kane Templeton, 2026.
 
+    The multiplayer room also sends, with its roster:
+        VOTES <id> <player id>:<world 1-6>;...   who voted for which world (or NONE)
+
     There is one multiplayer room, which everyone who picks Multiplayer joins,
     and a room of its own for every single player (Rooms.java).
  */
@@ -47,6 +50,7 @@ public class Room {
     void remove(Player P) {
         world.leave(P);
         players.remove(P);
+        P.vote = -1;
         P.room = null;
         if (!solo)
             message(P.getName() + " left. " + players.size() + " here.");
@@ -72,5 +76,11 @@ public class Room {
         for (Player p : players)
             b.append(b.length() == 0 ? "" : ";").append(p.getGameID()).append(':').append(p.spectating ? 'S' : p.ready ? 'R' : 'N');
         send(Packet.ROSTER, b.length() == 0 ? "NONE" : b.toString());
+        // and who voted for which world, in its own packet so older clients still read the roster
+        StringBuilder v = new StringBuilder();
+        for (Player p : players)
+            if (p.vote >= 0)
+                v.append(v.length() == 0 ? "" : ";").append(p.getGameID()).append(':').append(p.vote + 1);
+        send(Packet.VOTES, v.length() == 0 ? "NONE" : v.toString());
     }
 }

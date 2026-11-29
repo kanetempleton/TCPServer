@@ -21,8 +21,8 @@ support it, and they play together.
 
 - After logging in you choose **Single player** or **Multiplayer**. Single player is a game of your own: you pick
   the world, and nobody else is in it. Multiplayer puts you in the one shared lobby.
-- In the lobby everyone clicks **Ready**, and the game starts (after a 3-second countdown) once there are at least
-  two players and all of them are ready. Click **Spectate** instead to just watch: spectators don't need to be
+- In the lobby everyone votes for a world (click one, or press 1 to 6) and clicks **Ready**, and the game starts
+  (after a 3-second countdown) once there are at least two players and all of them are ready. Click **Spectate** instead to just watch: spectators don't need to be
   ready. Anyone who comes into the lobby while a game is on watches it as a ghost and can play the next one.
 - **Menu** (or Esc) goes back to the menu from anywhere. Leaving in the middle of a game counts as dying.
 - Each round: a short pause, then some tiles bubble for a few seconds, go still and look normal again, and then
@@ -45,7 +45,9 @@ The rules are the same on every client.
 
 ### Six worlds
 
-In single player you pick the world before each game. In multiplayer it's picked at random.
+In single player you pick the world before each game. In multiplayer the lobby votes on it: the world with the most
+votes wins, a tie is settled at random among the tied worlds, and if nobody votes it's any world. You can vote (and
+change your vote) any time before the game starts, ready or not; spectators don't vote.
 
 | | World | What else is out to get you |
 |---|---|---|
@@ -116,12 +118,13 @@ Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java` and `Hazards.ja
 | Type | Direction | Data after the id |
 |---|---|---|
 | `PHASE` | server | `<phase> <round> <ms left> <alive> <playing>`. Phases: `IDLE` (nobody here), `PICK` (waiting for the single player to pick a world), `WAIT` (the multiplayer lobby, waiting for everyone to be ready), `LOBBY` (the game counting down), `READY`, `BUBBLE`, `CALM` (the bubbling stopped), `LAVA`, `OVER` |
-| `PICK` | client | `<1-6>`: the single player picks a world |
+| `PICK` | client | `<1-6>`: the single player picks a world. In the multiplayer lobby it's your vote for the next world, and `0` takes it back. |
 | `MODE` | client | `SOLO`, `MULTI` or `MENU`: play alone, join the multiplayer lobby, or go back to the menu |
 | `MODE` | server | `MENU <players in the lobby> <1 if a multiplayer game is on>` when you're at the menu; `SOLO` or `MULTI` when you've joined a game (its `WORLD`, `MAP` and players follow) |
 | `READY` | client | `1` or `0`: in the lobby, ready to play or not yet |
 | `SPECTATE` | client | `1` or `0`: in the lobby, just watch or play after all |
 | `ROSTER` | server | The lobby: `<player id>:<R\|N\|S>;...` for ready, not ready and spectating, or `NONE` |
+| `VOTES` | server | Sent with the roster: `<player id>:<world 1-6>;...` for who voted for which world, or `NONE` |
 | `TILES` | server | `BUBBLE`, `LAVA` or `NONE`, then the tiles as `x,y;x,y;...` |
 | `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER`, `CAR` or `LEFT` |
 | `OVER` | server | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |

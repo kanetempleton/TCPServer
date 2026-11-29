@@ -48,6 +48,7 @@ public class Packet {
     public static final String READY = "READY";
     public static final String SPECTATE = "SPECTATE";
     public static final String ROSTER = "ROSTER";
+    public static final String VOTES = "VOTES";     // the multiplayer lobby's votes for the next world
 
     public static final String OPEN = "[%[", CLOSE = "]%]";
     /** Longest packet the server will accept, in characters. */

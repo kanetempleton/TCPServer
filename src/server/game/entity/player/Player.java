@@ -18,6 +18,7 @@ public class Player extends Entity {
     public boolean alive, inGame;   // THE FLOOR IS LAVA: playing this game, and still alive
     public int roundsSurvived;
     public server.game.Room room;   // the game they're in; null at the menu
+    public int vote = -1;   // the world (0 to 5) this player voted for in the multiplayer lobby, or -1
     public boolean ready, spectating, autoSpectate;   // the multiplayer lobby (spectating by choice, or because they came in mid-game)
     public boolean guest;           // logged in without an account: nothing is saved
     public char lastDir;            // the last way they tried to walk, and when (pushing back, World.move)
