@@ -47,6 +47,12 @@ import server.game.entity.player.Player;
 import server.util.FileHandler;
 
 public class World {
+    final Room room;
+
+    World(Room room) {
+        this.room = room;
+    }
+
 
     public static final int WIDTH = 25, HEIGHT = 14;
     public static final int MAX_CHAT = 80;
@@ -54,57 +60,64 @@ public class World {
     public static final long SLIDE_MS = 85;       // one tile of sliding on ice
     public static final long PUSH_BACK_MS = 350;  // walking into someone this recently counts as pushing back
 
-    private static int world = Worlds.MEADOW;
+    private int world = Worlds.MEADOW;
 
     // ------------------------------------------------------------ the current world
 
-    public static int current() { return world; }
-    public static String name() { return Worlds.NAMES[world]; }
-    public static long stepMs() { return Worlds.STEP_MS[world]; }
-    public static int spawnX() { return Worlds.SPAWN[world][0]; }
-    public static int spawnY() { return Worlds.SPAWN[world][1]; }
+    public int current() { return world; }
+    public String name() { return Worlds.NAMES[world]; }
+    public long stepMs() { return Worlds.STEP_MS[world]; }
+    public int spawnX() { return Worlds.SPAWN[world][0]; }
+    public int spawnY() { return Worlds.SPAWN[world][1]; }
 
-    public static char tile(int x, int y) {
+    public char tile(int x, int y) {
         if (x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT)
             return '#';
         return Worlds.MAPS[world][y].charAt(x);
     }
 
-    /** a tile you can set foot on (a lava river included: you just won't survive it) */
-    public static boolean walkable(int x, int y) {
+    /** a lane of a city road (< > ^ v, the way it goes) or a crossing (+) */
+    public static boolean road(char t) {
+        return t == '<' || t == '>' || t == '^' || t == 'v' || t == '+';
+    }
+
+    /** a tile you can set foot on (lava included: you just won't survive it). A volcano's stone can't be walked on. */
+    public boolean walkable(int x, int y) {
         char t = tile(x, y);
-        return t == '.' || t == '=' || t == '_' || t == 'L';
+        return (t == '.' || t == '=' || t == '_' || t == 'L' || road(t)) && !room.hazards.stoneAt(x, y);
     }
 
     /** ground: where players are put, and where the game's lava can fall */
-    public static boolean safe(int x, int y) {
+    public boolean safe(int x, int y) {
         char t = tile(x, y);
-        return t == '.' || t == '=' || t == '_';
+        return (t == '.' || t == '=' || t == '_' || road(t)) && !room.hazards.stoneAt(x, y) && !room.hazards.hotAt(x, y);
     }
 
-    public static boolean ice(int x, int y) { return tile(x, y) == '_'; }
-    public static boolean deadly(int x, int y) { return tile(x, y) == 'L'; }
+    public boolean ice(int x, int y) { return tile(x, y) == '_'; }
+
+    /** a lava river, or lava from an eruption */
+    public boolean deadly(int x, int y) { return tile(x, y) == 'L' || room.hazards.hotAt(x, y); }
 
     /* outside a game nobody may walk into a lava river; in one, the living may (once) */
-    private static boolean canEnter(Player P, int x, int y) {
+    private boolean canEnter(Player P, int x, int y) {
         if (!walkable(x, y))
             return false;
-        return !deadly(x, y) || Lava.playingNow(P);
+        return !deadly(x, y) || room.lava.playingNow(P);
     }
 
     /** the solid player on this tile, other than "except", or null */
-    public static Player solidAt(int x, int y, Player except) {
-        for (Player p : Main.game.playerHandler.players())
-            if (p != except && p.getX() == x && p.getY() == y && !Lava.ghost(p))
+    public Player solidAt(int x, int y, Player except) {
+        for (Player p : room.players())
+            if (p != except && p.getX() == x && p.getY() == y && !room.lava.ghost(p))
                 return p;
         return null;
     }
 
     /* switch to another world: everybody online moves there */
-    public static void setWorld(int w) {
+    public void setWorld(int w) {
         world = w;
-        Hazards.reset();
-        List<Player> online = Main.game.playerHandler.players();
+        room.hazards.reset();
+        List<Player> online = room.players();
         for (Player p : online) {
             p.slideDir = 0;
             sendWorld(p);
@@ -120,10 +133,10 @@ public class World {
         }
         for (Player p : online)
             broadcast(Packet.PLAYER, describe(p));
-        Main.server.clientHandler.messageToPlayers("World " + (w + 1) + ": " + name() + ". " + Worlds.BLURB[w]);
+        room.message("World " + (w + 1) + ": " + name() + ". " + Worlds.BLURB[w]);
     }
 
-    private static void sendWorld(Player p) {
+    private void sendWorld(Player p) {
         ClientHandler ch = Main.server.clientHandler;
         ch.sendMessage(p.getServerID(), Packet.WORLD, (world + 1) + " " + name() + " " + stepMs());
         StringBuilder rows = new StringBuilder();
@@ -133,7 +146,7 @@ public class World {
     }
 
     /* every piece of ground reachable from (x, y) without crossing lava, nearest first */
-    public static List<int[]> ground(int x, int y) {
+    public List<int[]> ground(int x, int y) {
         List<int[]> out = new ArrayList<>();
         if (!safe(x, y))
             return out;
@@ -155,18 +168,18 @@ public class World {
     }
 
     /* the nearest piece of ground to (x, y) with nobody on it */
-    private static int[] freeSpot(int x, int y, Player P) {
+    private int[] freeSpot(int x, int y, Player P) {
         List<int[]> spots = safe(x, y) ? ground(x, y) : ground(spawnX(), spawnY());
         for (int[] s : spots)
-            if ((Lava.ghost(P) || solidAt(s[0], s[1], P) == null) && !Hazards.blocks(s[0], s[1]) && !Lava.hotAt(s[0], s[1]))
+            if ((room.lava.ghost(P) || solidAt(s[0], s[1], P) == null) && !room.hazards.blocks(s[0], s[1]) && !room.lava.hotAt(s[0], s[1]))
                 return s;
         return new int[]{spawnX(), spawnY()};
     }
 
     /* players who ended up on the same tile (ghosts coming back to life) get moved apart */
-    public static void unstack() {
-        for (Player p : Main.game.playerHandler.players()) {
-            if (Lava.ghost(p) || solidAt(p.getX(), p.getY(), p) == null && !Hazards.blocks(p.getX(), p.getY()))
+    public void unstack() {
+        for (Player p : room.players()) {
+            if (room.lava.ghost(p) || solidAt(p.getX(), p.getY(), p) == null && !room.hazards.blocks(p.getX(), p.getY()))
                 continue;
             int[] s = freeSpot(p.getX(), p.getY(), p);
             p.setPosition(s[0], s[1]);
@@ -180,30 +193,30 @@ public class World {
         a player has logged in: put them on the map,
         tell them about everyone, and tell everyone about them
     */
-    public static void join(Player P) {
+    public void join(Player P) {
         ClientHandler ch = Main.server.clientHandler;
         int me = P.getServerID();
         ch.sendMessage(me, Packet.YOU, "" + P.getGameID());
         sendWorld(P);
-        Lava.prepare(P);   // a spectator or not, before they are placed among the others
+        room.lava.prepare(P);   // a spectator or not, before they are placed among the others
         int[] at = loadPosition(P);
         int[] s = freeSpot(at[0], at[1], P);
         P.setPosition(s[0], s[1]);
-        for (Player other : Main.game.playerHandler.players())
+        for (Player other : room.players())
             if (other != P)
                 ch.sendMessage(me, Packet.PLAYER, describe(other));
         broadcast(Packet.PLAYER, describe(P));
-        Lava.joined(P);
-        Hazards.joined(P);
+        room.lava.joined(P);
+        room.hazards.joined(P);
     }
 
     /* leave(P):
         a player has logged out or dropped: save where they were, tell everyone
     */
-    public static void leave(Player P) {
-        Lava.left(P);
+    public void leave(Player P) {
+        room.lava.left(P);
         savePosition(P);
-        for (Player other : Main.game.playerHandler.players())
+        for (Player other : room.players())
             if (other != P)
                 Main.server.clientHandler.sendMessage(other.getServerID(), Packet.LEAVE, "" + P.getGameID());
     }
@@ -234,7 +247,7 @@ public class World {
         one step north, south, east or west: blocked by walls and by other
         players, or, late in a multiplayer game, a shove
     */
-    public static void move(Player P, String d) {
+    public void move(Player P, String d) {
         if (d.length() != 1 || delta(d.charAt(0)) == null)
             return;
         char dir = d.charAt(0);
@@ -247,18 +260,18 @@ public class World {
             return;
         int[] v = delta(dir);
         int tx = P.getX() + v[0], ty = P.getY() + v[1];
-        if (!canEnter(P, tx, ty) || Hazards.blocks(tx, ty))
+        if (!canEnter(P, tx, ty) || room.hazards.blocks(tx, ty))
             return;
-        if (!Lava.ghost(P)) {
+        if (!room.lava.ghost(P)) {
             Player other = solidAt(tx, ty, P);
             if (other != null) {
                 P.lastMove = now;
-                if (!Lava.pushing() || !Lava.playingNow(P) || !Lava.playingNow(other))
+                if (!room.lava.pushing() || !room.lava.playingNow(P) || !room.lava.playingNow(other))
                     return;                                       // blocked
                 if (other.lastDir == opposite(dir) && now - other.lastDirAt < PUSH_BACK_MS)
                     return;                                       // they're pushing back: nobody moves
                 int bx = tx + v[0], by = ty + v[1];
-                if (!canEnter(other, bx, by) || Hazards.blocks(bx, by) || solidAt(bx, by, other) != null)
+                if (!canEnter(other, bx, by) || room.hazards.blocks(bx, by) || solidAt(bx, by, other) != null)
                     return;                                       // nowhere to shove them
                 other.slideDir = 0;
                 place(other, bx, by, dir);
@@ -271,10 +284,10 @@ public class World {
     }
 
     /** shove a player one tile (a car does this); false if they can't go there */
-    public static boolean shove(Player P, char dir) {
+    public boolean shove(Player P, char dir) {
         int[] v = delta(dir);
         int bx = P.getX() + v[0], by = P.getY() + v[1];
-        if (!canEnter(P, bx, by) || Hazards.blocks(bx, by) || solidAt(bx, by, P) != null)
+        if (!canEnter(P, bx, by) || room.hazards.blocks(bx, by) || solidAt(bx, by, P) != null)
             return false;
         P.slideDir = 0;
         place(P, bx, by, dir);
@@ -282,7 +295,7 @@ public class World {
     }
 
     /* put a player on a tile they walked, slid or were shoved onto */
-    private static void place(Player P, int x, int y, char dir) {
+    private void place(Player P, int x, int y, char dir) {
         P.setPosition(x, y);
         broadcast(Packet.PLAYER, describe(P));
         if (ice(x, y)) {
@@ -290,17 +303,17 @@ public class World {
             P.slideNext = System.currentTimeMillis() + SLIDE_MS;
         } else
             P.slideDir = 0;
-        Lava.arrived(P);
+        room.lava.arrived(P);
     }
 
     /* tick(now): slide whoever is sliding */
-    public static void tick(long now) {
-        for (Player P : Main.game.playerHandler.players()) {
+    public void tick(long now) {
+        for (Player P : room.players()) {
             if (P.slideDir == 0 || now < P.slideNext)
                 continue;
             int[] v = delta(P.slideDir);
             int tx = P.getX() + v[0], ty = P.getY() + v[1];
-            if (canEnter(P, tx, ty) && !Hazards.blocks(tx, ty) && (Lava.ghost(P) || solidAt(tx, ty, P) == null))
+            if (canEnter(P, tx, ty) && !room.hazards.blocks(tx, ty) && (room.lava.ghost(P) || solidAt(tx, ty, P) == null))
                 place(P, tx, ty, P.slideDir);
             else
                 P.slideDir = 0;   // stopped by something: you can walk again
@@ -311,7 +324,7 @@ public class World {
         pass a line of chat to everyone.
         brackets and % are removed so nobody can type a packet boundary into a chat line.
     */
-    public static void chat(Player P, String text) {
+    public void chat(Player P, String text) {
         long now = System.currentTimeMillis();
         if (now - P.lastChat < CHAT_GAP_MS)
             return;
@@ -325,23 +338,23 @@ public class World {
         broadcast(Packet.CHAT, P.getName() + " " + clean);
     }
 
-    public static String describe(Player P) {
+    public String describe(Player P) {
         return P.getGameID() + " " + P.getName() + " " + P.getX() + " " + P.getY();
     }
 
-    public static void broadcast(String type, String data) {
-        for (Player p : Main.game.playerHandler.players())
+    public void broadcast(String type, String data) {
+        for (Player p : room.players())
             Main.server.clientHandler.sendMessage(p.getServerID(), type, data);
     }
 
     // ----- where a player was: line 2 of their account file, "world x y" (just "x y" before there were worlds) -----
 
-    private static String accountPath(Player P) {
+    private String accountPath(Player P) {
         return Main.server.dataDirectory + "/users/" + P.getName().toLowerCase() + ".txt";
     }
 
     /* where they were last time, if it was in this world; otherwise the spawn */
-    private static int[] loadPosition(Player P) {
+    private int[] loadPosition(Player P) {
         int[] at = {spawnX(), spawnY()};
         if (P.guest)
             return at;
@@ -361,7 +374,7 @@ public class World {
         return at;
     }
 
-    private static void savePosition(Player P) {
+    private void savePosition(Player P) {
         if (P.guest)
             return;
         File f = new File(accountPath(P));

@@ -19,8 +19,12 @@ support it, and they play together.
 
 ## The game
 
-- A game starts a few seconds after someone is online. Anyone who logs in while a game is running watches it as a
-  ghost and plays in the next one.
+- After logging in you choose **Single player** or **Multiplayer**. Single player is a game of your own: you pick
+  the world, and nobody else is in it. Multiplayer puts you in the one shared lobby.
+- In the lobby everyone clicks **Ready**, and the game starts (after a 3-second countdown) once there are at least
+  two players and all of them are ready. Click **Spectate** instead to just watch: spectators don't need to be
+  ready. Anyone who comes into the lobby while a game is on watches it as a ghost and can play the next one.
+- **Menu** (or Esc) goes back to the menu from anywhere. Leaving in the middle of a game counts as dying.
 - Each round: a short pause, then some tiles bubble for a few seconds, go still and look normal again, and then
   turn to lava. Anyone on a lava tile dies, and so does anyone who walks onto one while it is hot.
 - Round 1 melts 8 tiles and each round melts 4 more, up to 70% of the floor. Tiles within two steps of a living
@@ -34,21 +38,22 @@ support it, and they play together.
 - From round 16 of a multiplayer game, pushing is on (the chat says so): walk into a player and you shove them one
   tile, into the lava if that's where it goes. If they walk back into you at the same time, the pushes cancel
   and nobody moves.
-- Records are kept per world in `<data dir>/lava_records.txt`, one line per world.
+- Records are kept per world in `<data dir>/lava_records.txt`, one line per world: the single player record, and
+  the multiplayer record.
 
 The rules are the same on every client.
 
 ### Six worlds
 
-Alone, you pick the world before each game. With others, it's picked at random.
+In single player you pick the world before each game. In multiplayer it's picked at random.
 
 | | World | What else is out to get you |
 |---|---|---|
 | 1 | Meadow | Nothing. The original map. |
 | 2 | Winter | Ice instead of water. Step onto it and you slide, and can't steer, until you reach snow or hit something. |
 | 3 | Desert | Snake burrows. One rattles, then a snake comes out and hunts the nearest player for a few seconds. Touch it, or let it reach you, and it bites. More snakes as the rounds go up. |
-| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, then erupt, dropping lava on tiles up to two steps away. |
-| 5 | City | Roads with cars on them, always. A car shoves anyone in its way one tile along the road. More cars as the rounds go up. |
+| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, then erupt, dropping lava on tiles up to two steps away. That lava stays for 3 rounds, then hardens into stone nobody can walk on for 3 more rounds, then crumbles. |
+| 5 | City | Two-lane roads, one way per lane, driving on the right, with cars on them all the time. Cars keep to their lanes, turn at crossings and swing into the other lane at the end of a road, so they never meet head on. A car shoves anyone in its way one tile along its lane; if that tile is a wall, you're crushed. The push that pins you against a wall gives you one car step to get away. More cars as the rounds go up. |
 | 6 | Moon | Hardly any gravity: you take a step every 240 ms instead of every 110. From round 6 an alien lands, and another every five rounds. Aliens walk toward you and slice you if you get next to one. Line up with one and it takes aim (a dashed red line) and fires a laser down that row or column. |
 
 The maps are in `src/server/game/Worlds.java`, the creatures and volcanoes in `src/server/game/Hazards.java`.
@@ -97,7 +102,7 @@ Added in 2026 for the world (`src/server/game/World.java`):
 |---|---|---|
 | `YOU` | server | Your player id |
 | `WORLD` | server | `<1-6> <name> <step ms>`: which world everyone is in, sent before its `MAP`, and how often you may step in it |
-| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `.` ground, `=` path or road, `_` ice, `L` lava river (walkable, deadly), and blocked: `#` rock or building, `~` water, `T` tree or cactus, `V` volcano, `o` snake burrow, `O` crater |
+| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `.` ground, `=` path, `<` `>` `^` `v` a lane of a city road and the way it goes, `+` a crossing, `_` ice, `L` lava river (walkable, deadly), and blocked: `#` rock or building, `~` water, `T` tree or cactus, `V` volcano, `o` snake burrow, `O` crater |
 | `PLAYER` | server | `<player id> <name> <x> <y>`: a player appeared or moved |
 | `LEAVE` | server | `<player id>`: a player left |
 | `MOVE` | client | `N`, `S`, `E` or `W`: one step. The server checks the tile and the other players, and allows a step every 110 ms (240 on the moon). |
@@ -110,14 +115,19 @@ Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java` and `Hazards.ja
 
 | Type | Direction | Data after the id |
 |---|---|---|
-| `PHASE` | server | `<phase> <round> <ms left> <alive> <playing>`. Phases: `IDLE` (nobody online), `PICK` (waiting for the solo player to pick a world), `LOBBY` (next game counting down), `READY`, `BUBBLE`, `CALM` (the bubbling stopped), `LAVA`, `OVER` |
-| `PICK` | client | `<1-6>`: the solo player picks a world |
+| `PHASE` | server | `<phase> <round> <ms left> <alive> <playing>`. Phases: `IDLE` (nobody here), `PICK` (waiting for the single player to pick a world), `WAIT` (the multiplayer lobby, waiting for everyone to be ready), `LOBBY` (the game counting down), `READY`, `BUBBLE`, `CALM` (the bubbling stopped), `LAVA`, `OVER` |
+| `PICK` | client | `<1-6>`: the single player picks a world |
+| `MODE` | client | `SOLO`, `MULTI` or `MENU`: play alone, join the multiplayer lobby, or go back to the menu |
+| `MODE` | server | `MENU <players in the lobby> <1 if a multiplayer game is on>` when you're at the menu; `SOLO` or `MULTI` when you've joined a game (its `WORLD`, `MAP` and players follow) |
+| `READY` | client | `1` or `0`: in the lobby, ready to play or not yet |
+| `SPECTATE` | client | `1` or `0`: in the lobby, just watch or play after all |
+| `ROSTER` | server | The lobby: `<player id>:<R\|N\|S>;...` for ready, not ready and spectating, or `NONE` |
 | `TILES` | server | `BUBBLE`, `LAVA` or `NONE`, then the tiles as `x,y;x,y;...` |
-| `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER` or `LEFT` |
+| `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER`, `CAR` or `LEFT` |
 | `OVER` | server | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |
 | `NPC` | server | `<npc id> CAR\|SNAKE\|ALIEN <x> <y> <N\|S\|E\|W>`: one appeared or moved; `<npc id> GONE`: it left |
 | `FX` | server | `RUMBLE <x> <y> <ms>`: a volcano erupts in ms. `RATTLE <x> <y> <ms>`: a snake comes out of this burrow in ms. `AIM <x> <y> <dir> <length> <ms>`: an alien fires this way in ms. `ZAP <x> <y> <dir> <length>`: it fires |
-| `HOT` | server | Where an eruption's lava is: `x,y;x,y;...`, or `NONE` |
+| `HOT` | server | `<lava> <stone>`: where eruptions' lava is, and where it has hardened into stone; each `x,y;x,y;...` or `NONE` |
 
 ## Run it
 
@@ -159,6 +169,8 @@ src/server/
   game/World.java      the map, movement, chat, saved positions (2026)
   game/Lava.java       The Floor Is Lava: rounds, tiles, deaths, spectators, picking a world, records (2026)
   game/Worlds.java     the six maps (2026)
+  game/Room.java       one game: its world, its players, its clock (2026)
+  game/Rooms.java      the menu, a room for every single player, the one multiplayer room (2026)
   game/Hazards.java    cars, snakes, volcanoes, aliens (2026)
   game/login/          LoginHandler, User
   game/entity/         Entity, Player, the managers (the beginnings of a game)

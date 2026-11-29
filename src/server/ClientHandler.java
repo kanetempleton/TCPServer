@@ -100,11 +100,9 @@ public class ClientHandler {
         if (c.username != null) {
             server.game.entity.player.Player p = Main.game.playerHandler.get(c.id);
             if (p != null)
-                server.game.World.leave(p);
+                server.game.Rooms.loggedOut(p);   // out of their game; the people in it are told
             Main.game.playerHandler.remove(c.id);
-            String name = c.username;
             c.username = null;
-            messageToPlayers(name + " has logged out. " + playersOnline() + " online.");
         }
     }
 

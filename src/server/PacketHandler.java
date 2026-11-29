@@ -4,8 +4,7 @@
  */
 package server;
 
-import server.game.Lava;
-import server.game.World;
+import server.game.Rooms;
 import server.game.entity.player.Player;
 import server.game.login.LoginHandler;
 import server.game.login.User;
@@ -44,16 +43,26 @@ public class PacketHandler {
             LoginHandler.guest(from.id);
         } else if (type.equalsIgnoreCase(Packet.POLL)) {
             Main.server.clientHandler.checkResponse(from.id, P.getText());
-        } else if (type.equalsIgnoreCase(Packet.MOVE) || type.equalsIgnoreCase(Packet.CHAT) || type.equalsIgnoreCase(Packet.PICK)) {
+        } else if (type.equalsIgnoreCase(Packet.MODE)) {
             Player p = from.username == null ? null : Main.game.playerHandler.get(from.id);
-            if (p == null)
-                return; // the world is for logged-in players only
+            if (p != null)
+                Rooms.choose(p, P.getText());
+        } else if (type.equalsIgnoreCase(Packet.MOVE) || type.equalsIgnoreCase(Packet.CHAT) || type.equalsIgnoreCase(Packet.PICK)
+                || type.equalsIgnoreCase(Packet.READY) || type.equalsIgnoreCase(Packet.SPECTATE)) {
+            Player p = from.username == null ? null : Main.game.playerHandler.get(from.id);
+            if (p == null || p.room == null)
+                return; // the world is for logged-in players in a game
+            String text = P.getText().trim();
             if (type.equalsIgnoreCase(Packet.MOVE))
-                World.move(p, P.getText().trim().toUpperCase());
+                p.room.world.move(p, text.toUpperCase());
             else if (type.equalsIgnoreCase(Packet.PICK))
-                Lava.pick(p, P.getText());
+                p.room.lava.pick(p, text);
+            else if (type.equalsIgnoreCase(Packet.READY))
+                p.room.lava.ready(p, text.equals("1"));
+            else if (type.equalsIgnoreCase(Packet.SPECTATE))
+                p.room.lava.spectate(p, text.equals("1"));
             else
-                World.chat(p, P.getText());
+                p.room.world.chat(p, P.getText());
         } else if (type.equalsIgnoreCase(Packet.TEXT)) {
             print("Client " + from.id + " says: " + P.getText());
         }

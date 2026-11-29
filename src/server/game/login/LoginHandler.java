@@ -19,7 +19,7 @@ import javax.crypto.spec.PBEKeySpec;
 import server.ClientHandler;
 import server.Main;
 import server.Packet;
-import server.game.World;
+import server.game.Rooms;
 import server.game.entity.player.Player;
 import server.util.FileHandler;
 
@@ -123,8 +123,7 @@ public class LoginHandler {
     private static void login(Player P, ClientHandler.Client c) {
         c.username = P.getName();
         Main.game.playerHandler.add(P);
-        World.join(P);
-        Main.server.clientHandler.messageToPlayers(P.getName() + " has logged in. " + Main.server.clientHandler.playersOnline() + " online.");
+        Rooms.loggedIn(P);   // the menu: single player or multiplayer
     }
 
     private static String hash(String password) {

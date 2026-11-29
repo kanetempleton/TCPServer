@@ -4,7 +4,9 @@
     Every world is 25 x 14 tiles, one character per tile:
 
         .  ground (grass, snow, sand, ash, pavement, moon dust)   walkable
-        =  path, or road in the city (cars drive on it)           walkable
+        =  path                                                   walkable
+        < > ^ v  a lane of a city road, and the way it goes         walkable
+        +  where city roads cross                                  walkable
         _  ice: you slide until you reach something that isn't    walkable
         L  a lava river: walk on it and you're dead                walkable
         #  rock, a building                                        blocked
@@ -39,7 +41,7 @@ public final class Worlds {
     /** how often a player may step, in ms. On the moon there is hardly any gravity. */
     public static final long[] STEP_MS = {110, 110, 110, 110, 110, 240};
 
-    public static final int[][] SPAWN = {{12, 4}, {12, 6}, {12, 6}, {12, 5}, {11, 4}, {12, 6}};
+    public static final int[][] SPAWN = {{12, 4}, {12, 6}, {12, 6}, {12, 5}, {11, 6}, {12, 6}};
 
     public static final String[][] MAPS = {
         { // 1 Meadow
@@ -106,20 +108,20 @@ public final class Worlds {
             "#............L..........#",
             "#########################",
         },
-        { // 5 City
+        { // 5 City: two-lane roads, one way per lane, driving on the right
             "#########################",
-            "#.....=.........=.......#",
-            "#.##..=..####...=..###..#",
-            "#.##..=..####...=..###..#",
-            "#.....=.........=.......#",
-            "#=======================#",
-            "#.....=.........=.......#",
-            "#.##..=..T..T...=..##...#",
-            "#.##..=....~~...=..##...#",
-            "#.....=..T..T...=.......#",
-            "#=======================#",
-            "#.....=.........=..###..#",
-            "#.##..=..####...=.......#",
+            "#.....v^........v^......#",
+            "#.##..v^.####...v^.###..#",
+            "#.##..v^.####...v^.###..#",
+            "#<<<<<++<<<<<<<<++<<<<<<#",
+            "#>>>>>++>>>>>>>>++>>>>>>#",
+            "#.....v^........v^......#",
+            "#.##..v^.T..T...v^..##..#",
+            "#.##..v^...~~...v^..##..#",
+            "#<<<<<++<<<<<<<<++<<<<<<#",
+            "#>>>>>++>>>>>>>>++>>>>>>#",
+            "#.....v^........v^..###.#",
+            "#.##..v^.####...v^......#",
             "#########################",
         },
         { // 6 Moon
