@@ -48,7 +48,8 @@ public class PacketHandler {
             if (p != null)
                 Rooms.choose(p, P.getText());
         } else if (type.equalsIgnoreCase(Packet.MOVE) || type.equalsIgnoreCase(Packet.CHAT) || type.equalsIgnoreCase(Packet.PICK)
-                || type.equalsIgnoreCase(Packet.READY) || type.equalsIgnoreCase(Packet.SPECTATE)) {
+                || type.equalsIgnoreCase(Packet.READY) || type.equalsIgnoreCase(Packet.SPECTATE)
+                || type.equalsIgnoreCase(Packet.FIRE) || type.equalsIgnoreCase(Packet.MASH)) {
             Player p = from.username == null ? null : Main.game.playerHandler.get(from.id);
             if (p == null || p.room == null)
                 return; // the world is for logged-in players in a game
@@ -61,6 +62,10 @@ public class PacketHandler {
                 p.room.lava.ready(p, text.equals("1"));
             else if (type.equalsIgnoreCase(Packet.SPECTATE))
                 p.room.lava.spectate(p, text.equals("1"));
+            else if (type.equalsIgnoreCase(Packet.FIRE))
+                p.room.hazards.fire(p);
+            else if (type.equalsIgnoreCase(Packet.MASH))
+                p.room.hazards.mash(p);
             else
                 p.room.world.chat(p, P.getText());
         } else if (type.equalsIgnoreCase(Packet.TEXT)) {

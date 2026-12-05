@@ -14,7 +14,7 @@
         T  a tree, a pine, a cactus                                blocked
         V  a volcano, which erupts                                 blocked
         o  a snake's burrow                                        blocked
-        O  a crater                                                blocked
+        O  a crater                                                walk in and you fall in (in a game)
 
     The lava of the game can only fall on . = and _, and only where a player
     could get to from the spawn.
@@ -35,7 +35,7 @@ public final class Worlds {
         "Snakes come out of the burrows, and one bite kills.",
         "The lava rivers are always hot. Keep away from a volcano that rumbles.",
         "Cars don't stop for anybody. Stand in the road and you get shoved.",
-        "Hardly any gravity, so you move slowly. From round 6, aliens land.",
+        "Hardly any gravity, so you move slowly. Don't fall in a crater. Grab blasters, dodge UFOs, and from round 5, aliens land.",
     };
 
     /** how often a player may step, in ms. On the moon there is hardly any gravity. */

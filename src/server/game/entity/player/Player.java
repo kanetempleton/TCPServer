@@ -24,6 +24,11 @@ public class Player extends Entity {
     public char lastDir;            // the last way they tried to walk, and when (pushing back, World.move)
     public long lastDirAt;
     public char slideDir;           // sliding on ice this way, 0 if not
+    public int ammo;                // the moon: shots left in your blaster (Hazards)
+    public long lastFire;
+    public int abductedBy;          // the moon: the UFO beaming you up (its npc id), 0 if none
+    public long abductEnds, lastMash;
+    public int mashes;              // presses toward the 50 that get you out of the beam
     public long slideNext;
 
     public Player(String name, int sID) {

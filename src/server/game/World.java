@@ -14,6 +14,9 @@
           into you at the same time, the two pushes cancel out.
         - on ice you slide: you keep going the way you were going until you
           reach a tile that isn't ice, or something stops you.
+        - a moon crater is like a lava river: off limits outside a game, and in
+          one, step (or get shoved) into it and you fall in.
+        - a player a UFO is beaming up can't walk, and can't be shoved.
 
     Everything here runs on the server thread, the one that reads packets,
     so there is nothing to lock.
@@ -81,11 +84,14 @@ public class World {
         return t == '<' || t == '>' || t == '^' || t == 'v' || t == '+';
     }
 
-    /** a tile you can set foot on (lava included: you just won't survive it). A volcano's stone can't be walked on. */
+    /** a tile you can set foot on (lava and craters included: you just won't survive them). A volcano's stone can't be walked on. */
     public boolean walkable(int x, int y) {
         char t = tile(x, y);
-        return (t == '.' || t == '=' || t == '_' || t == 'L' || road(t)) && !room.hazards.stoneAt(x, y);
+        return (t == '.' || t == '=' || t == '_' || t == 'L' || t == 'O' || road(t)) && !room.hazards.stoneAt(x, y);
     }
+
+    /** a moon crater: fall in and you die */
+    public boolean crater(int x, int y) { return tile(x, y) == 'O'; }
 
     /** ground: where players are put, and where the game's lava can fall */
     public boolean safe(int x, int y) {
@@ -96,7 +102,7 @@ public class World {
     public boolean ice(int x, int y) { return tile(x, y) == '_'; }
 
     /** a lava river, or lava from an eruption */
-    public boolean deadly(int x, int y) { return tile(x, y) == 'L' || room.hazards.hotAt(x, y); }
+    public boolean deadly(int x, int y) { return tile(x, y) == 'L' || tile(x, y) == 'O' || room.hazards.hotAt(x, y); }
 
     /* outside a game nobody may walk into a lava river; in one, the living may (once) */
     private boolean canEnter(Player P, int x, int y) {
@@ -266,6 +272,8 @@ public class World {
         P.lastDirAt = now;
         if (P.slideDir != 0)
             return;               // no steering on ice
+        if (P.abductedBy != 0)
+            return;               // caught in a UFO's beam
         if (now - P.lastMove < stepMs() - 20)
             return;
         int[] v = delta(dir);
@@ -280,6 +288,8 @@ public class World {
                     return;                                       // blocked
                 if (other.lastDir == opposite(dir) && now - other.lastDirAt < PUSH_BACK_MS)
                     return;                                       // they're pushing back: nobody moves
+                if (other.abductedBy != 0)
+                    return;                                       // the UFO's beam holds them
                 int bx = tx + v[0], by = ty + v[1];
                 if (!canEnter(other, bx, by) || room.hazards.blocks(bx, by) || solidAt(bx, by, other) != null)
                     return;                                       // nowhere to shove them

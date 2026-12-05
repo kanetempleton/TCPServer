@@ -27,7 +27,8 @@
                   LOBBY (next game counting down), READY, BUBBLE, CALM, LAVA, OVER
             TILES <id> BUBBLE|LAVA|NONE <x,y;x,y;...>
             ALIVE <id> <player id> 1|0 [cause]  1 = playing, 0 = dead or spectating.
-                  cause, when someone dies: LAVA, RIVER, ERUPTION, SNAKE, ALIEN, LASER, LEFT
+                  cause, when someone dies: LAVA, RIVER, ERUPTION, SNAKE, ALIEN, LASER, CRATER, UFO,
+                  BOSS (sliced by the Overlord), SLAM (the Overlord's ground slam), LEFT
             OVER  <id> <headline>|<record line>|<1 if you just set the world record>
  */
 package server.game;
@@ -60,6 +61,7 @@ public class Lava {
     public static final long LAVA_MS = 1600;       // how long the lava stays hot
     public static final int FIRST_ROUND = Integer.getInteger("lava.firstRound", 1);       // for testing: start games later
     public static final int PUSHING_ROUND = Integer.getInteger("lava.pushingRound", 16);   // "after round 15" (lower it for testing)
+    public static final int MAX_TILES = Integer.getInteger("lava.maxTiles", Integer.MAX_VALUE);   // for testing: less lava
 
     private Phase phase = Phase.IDLE;
     private long phaseEnds;
@@ -114,7 +116,7 @@ public class Lava {
                 sendAll(Packet.TILES, "LAVA " + list(tiles));
                 setPhase(Phase.LAVA, LAVA_MS);
                 for (Player p : online)
-                    if (playingNow(p) && hot[p.getY()][p.getX()])
+                    if (playingNow(p) && hot[p.getY()][p.getX()] && !room.hazards.lifted(p))
                         kill(p, " fell into the lava!", "LAVA");
                 break;
             case LAVA:
@@ -342,7 +344,7 @@ public class Lava {
        only ground someone could be standing on: walkable, not already lava, reachable from the spawn */
     private List<int[]> pickTiles() {
         List<int[]> floor = room.world.ground(room.world.spawnX(), room.world.spawnY());
-        int want = Math.min(4 + 4 * round, (int) (floor.size() * 0.7));
+        int want = Math.min(Math.min(4 + 4 * round, (int) (floor.size() * 0.7)), MAX_TILES);
         List<Player> alive = new ArrayList<>();
         for (Player p : room.players())
             if (p.alive && p.inGame)
@@ -372,6 +374,7 @@ public class Lava {
             return;
         p.alive = false;
         p.slideDir = 0;
+        room.hazards.died(p);   // a UFO beaming them up lets go, and their blaster is gone
         p.roundsSurvived = round - 1;
         diedThisRound.add(p);
         sendAll(Packet.ALIVE, p.getGameID() + " 0 " + cause);
@@ -423,6 +426,8 @@ public class Lava {
             kill(P, " walked into the lava!", "LAVA");
         else if (room.world.tile(x, y) == 'L')
             kill(P, " walked into a river of lava!", "RIVER");
+        else if (room.world.crater(x, y))
+            kill(P, " fell into a crater!", "CRATER");
         else
             room.hazards.arrived(P);
     }
