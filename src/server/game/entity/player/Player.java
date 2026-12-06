@@ -25,6 +25,8 @@ public class Player extends Entity {
     public long lastDirAt;
     public char slideDir;           // sliding on ice this way, 0 if not
     public int ammo;                // the moon: shots left in your blaster (Hazards)
+    public double water = 100;      // the desert: 100 is fully hydrated, 0 is dead of thirst (Hazards)
+    public int waterSent = -1;      // the last water level they were told
     public long lastFire;
     public int abductedBy;          // the moon: the UFO beaming you up (its npc id), 0 if none
     public long abductEnds, lastMash;

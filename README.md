@@ -35,11 +35,11 @@ support it, and they play together.
   when. Logging out mid-game counts as dying.
 - Players are solid: you can't walk onto a tile someone else is standing on. The dead and the spectators are
   ghosts and walk through everyone.
-- From round 16 of a multiplayer game, pushing is on (the chat says so): walk into a player and you shove them one
-  tile, into the lava if that's where it goes. If they walk back into you at the same time, the pushes cancel
-  and nobody moves.
+- In a multiplayer game, pushing is on from the first round: walk into a player and you shove them one tile, into
+  the lava if that's where it goes. If they walk back into you at the same time, the pushes cancel out.
 - Records are kept per world in `<data dir>/lava_records.txt`, one line per world: the single player record, and
-  the multiplayer record.
+  the multiplayer record, each with who holds it. The world picker and the voting cards show every world's
+  record and its holder (`RECORDS`), and the end of a game names the holder too.
 
 The rules are the same on every client.
 
@@ -52,11 +52,11 @@ change your vote) any time before the game starts, ready or not; spectators don'
 | | World | What else is out to get you |
 |---|---|---|
 | 1 | Meadow | Nothing. The original map. |
-| 2 | Winter | Ice instead of water. Step onto it and you slide, and can't steer, until you reach snow or hit something. |
-| 3 | Desert | Snake burrows. One rattles, then a snake comes out and hunts the nearest player for a few seconds. Touch it, or let it reach you, and it bites. More snakes as the rounds go up. |
-| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, with the tiles their lava will land on marked, then erupt, dropping lava on those tiles (up to two steps away). That lava stays for 3 rounds, then hardens into stone nobody can walk on for 3 more rounds, then crumbles. |
-| 5 | City | Two-lane roads, one way per lane, driving on the right, with cars on them all the time. Cars keep to their lanes, turn at crossings and swing into the other lane at the end of a road, so they never meet head on. A car shoves anyone in its way one tile along its lane; if that tile is a wall, you're crushed. The push that pins you against a wall gives you one car step to get away. More cars as the rounds go up. |
-| 6 | Moon | Hardly any gravity: you take a step every 240 ms instead of every 110. Craters are pits: walk (or get shoved) into one and you fall in; lava never lands on them, and outside a game you can't walk into them. From round 5 an alien lands, and another every five rounds. Aliens walk toward you and slice you if you step right next to one (sharing a side; corners don't count). Line up with one and it takes aim (a dashed red line) and, half a second later, fires a laser down that row or column, which stops at the first rock. From round 3, **blasters** turn up with 3 to 8 shots: walk over one to pick it up (its shots add to yours), and `FIRE` shoots the way you last walked, killing the first alien in the way. From round 3, **UFOs** fly in at random, over anything. One that gets over you beams you up: you can't move or be shoved, the lava below can't reach you, and you have 10 seconds to send `MASH` 50 times or you're taken. Shots pass under UFOs. On rounds 20, 40, 60... **the Overlord** lands: a boss with 12 health (6 more each time), a four-way laser, a slam that kills everyone within 2 tiles after a warning, and aliens it calls down. It drops two full blasters when it falls. |
+| 2 | Winter | Ice instead of water, lots of it. Step onto it and you slide, and can't steer, until you reach snow or hit something. |
+| 3 | Desert | Snake burrows. One rattles, then a snake comes out and hunts the nearest player for a few seconds. Touch it, or let it reach you, and it bites. Snakes swim. More snakes as the rounds go up. The heat dries you out: a full canteen lasts 45 seconds in round 1, a second and a half less each round, down to 15 from round 21. Wade into the water (in the desert you can) and stand in it to drink: empty to full in two and a half seconds. At 0 you die of thirst. The game's lava never lands on water. |
+| 4 | Volcano | Rivers of lava that are always hot: you can walk into them, once. Volcanoes rumble, glow and smoke for a moment, with the tiles their lava will land on marked, then erupt, dropping lava on those tiles (up to two steps away). That lava stays for 6 rounds, then hardens into stone nobody can walk on for 3 more rounds, then crumbles. Thirteen volcanoes, one right beside the spawn. |
+| 5 | City | Two-lane roads, one way per lane, driving on the right, with cars on them all the time. Cars keep to their lanes, turn at crossings and swing into the other lane at the end of a road, so they never meet head on. A car shoves anyone in its way one tile along its lane; if that tile is a wall, you're crushed. The push that pins you against a wall gives you one car step to get away. More cars as the rounds go up. Every round's lava also fills one whole block of sidewalk (the pavement between roads, buildings and the edge), a different block each time, so nobody can sit out the game on one patch away from the cars. From round 2, **muggers** step out of the buildings and walk the sidewalks after the nearest player, at a third of your speed; one that catches you stabs you. They go back inside after a while, and the lava gets any that walk into it. |
+| 6 | Moon | Hardly any gravity: you take a step every 240 ms instead of every 110. Craters are pits: walk (or get shoved) into one and you fall in; lava never lands on them, and outside a game you can't walk into them. From round 3 an alien lands, and another every three rounds. Aliens walk toward you and slice you if you step right next to one (sharing a side; corners don't count). Line up with one and it takes aim (a dashed red line) and, half a second later, fires a laser down that row or column, which stops at the first rock. From round 3, **blasters** turn up with 5 to 12 shots: walk over one to pick it up (its shots add to yours), and `FIRE` shoots the way you last walked, hitting the first alien in the way. An alien takes 5 shots, and shows a health bar once it's hit. From round 3, **UFOs** fly in at random, over anything. One that gets over you beams you up: you can't move or be shoved, the lava below can't reach you, and you have 10 seconds to send `MASH` 50 times or you're taken. Shots pass under UFOs. On rounds 10, 20, 30... **the Overlord** lands: a boss with 12 health (4 more each time), a four-way laser, a slam that kills everyone within 2 tiles after a warning, and aliens it calls down. On a round that's both (30, 60...), both come. It drops two full blasters when it falls. |
 
 The maps are in `src/server/game/Worlds.java`, the creatures and volcanoes in `src/server/game/Hazards.java`.
 
@@ -104,7 +104,7 @@ Added in 2026 for the world (`src/server/game/World.java`):
 |---|---|---|
 | `YOU` | server | Your player id |
 | `WORLD` | server | `<1-6> <name> <step ms>`: which world everyone is in, sent before its `MAP`, and how often you may step in it |
-| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `.` ground, `=` path, `<` `>` `^` `v` a lane of a city road and the way it goes, `+` a crossing, `_` ice, `L` lava river (walkable, deadly), and blocked: `#` rock or building, `~` water, `T` tree or cactus, `V` volcano, `o` snake burrow, `O` crater |
+| `MAP` | server | `<width> <height> <tiles>`, one character per tile, row by row: `.` ground, `=` path, `<` `>` `^` `v` a lane of a city road and the way it goes, `+` a crossing, `_` ice, `L` lava river (walkable, deadly), and blocked: `#` rock or building, `~` water (in the desert you can wade in), `T` tree or cactus, `V` volcano, `o` snake burrow, `O` crater |
 | `PLAYER` | server | `<player id> <name> <x> <y>`: a player appeared or moved |
 | `LEAVE` | server | `<player id>`: a player left |
 | `MOVE` | client | `N`, `S`, `E` or `W`: one step. The server checks the tile and the other players, and allows a step every 110 ms (240 on the moon). |
@@ -126,13 +126,15 @@ Added in 2026 for The Floor Is Lava (`src/server/game/Lava.java` and `Hazards.ja
 | `ROSTER` | server | The lobby: `<player id>:<R\|N\|S>;...` for ready, not ready and spectating, or `NONE` |
 | `VOTES` | server | Sent with the roster: `<player id>:<world 1-6>;...` for who voted for which world, or `NONE` |
 | `TILES` | server | `BUBBLE`, `LAVA` or `NONE`, then the tiles as `x,y;x,y;...` |
-| `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER`, `CAR`, `CRATER`, `UFO`, `BOSS` (the Overlord's touch), `SLAM` (its ground slam) or `LEFT` |
+| `ALIVE` | server | `<player id> 1` or `<player id> 0 [cause]`: in the game, or dead or spectating. The cause of a death: `LAVA`, `RIVER`, `ERUPTION`, `SNAKE`, `ALIEN`, `LASER`, `CAR`, `CRATER`, `UFO`, `BOSS` (the Overlord's touch), `SLAM` (its ground slam), `THIRST`, `MUGGER` or `LEFT` |
 | `OVER` | server | `<headline>\|<record line>\|<1 if you just set the world record, else 0>` |
-| `NPC` | server | `<npc id> CAR\|SNAKE\|ALIEN\|UFO <x> <y> <N\|S\|E\|W>`: one appeared or moved; `<npc id> BLASTER <x> <y> <dir> <shots>`: a blaster on the ground; `<npc id> BOSS <x> <y> <dir> <health> <most health>`: the Overlord; `<npc id> GONE`: it left |
+| `NPC` | server | `<npc id> CAR\|SNAKE\|UFO\|MUGGER <x> <y> <N\|S\|E\|W>`: one appeared or moved; `<npc id> ALIEN <x> <y> <dir> <health> <most health>`: an alien; `<npc id> BLASTER <x> <y> <dir> <shots>`: a blaster on the ground; `<npc id> BOSS <x> <y> <dir> <health> <most health>`: the Overlord; `<npc id> GONE`: it left |
 | `FX` | server | `RUMBLE <x> <y> <ms> <tiles>`: a volcano erupts in ms, and its lava lands on these tiles. `RATTLE <x> <y> <ms>`: a snake comes out of this burrow in ms. `AIM <x> <y> <dir> <length> <ms>`: an alien fires this way in ms. `ZAP <x> <y> <dir> <length>`: it fires. `SHOT <x> <y> <dir> <length>`: a player's blaster shot, and `HIT <x> <y>` what it hit. `BEAM <player id> <ufo id> <ms> <presses>`: a UFO is beaming this player up, `MASH <player id> <presses so far>`, and `FREE <player id>` when the beam lets go. `SLAM <x> <y> <radius> <ms>`: the Overlord's slam lands in ms, and `BOOM <x> <y> <radius>` when it does |
 | `AMMO` | server | `<shots>`: how many shots your blaster has left (to you only) |
 | `FIRE` | client | fire your blaster |
 | `MASH` | client | one press toward breaking out of a UFO's beam (presses closer than 35 ms apart don't count) |
+| `WATER` | server | `<0-100>`: how much water you have left, in the desert (to you only) |
+| `RECORDS` | server | `<world>,<solo rounds>,<holder>,<multiplayer rounds>,<holders>;...` for all six worlds (holders joined with `/`, `-` for nobody yet): when a world is to be picked or voted on, and when you log in |
 | `HOT` | server | `<lava> <stone>`: where eruptions' lava is, and where it has hardened into stone; each `x,y;x,y;...` or `NONE` |
 
 ## Run it
@@ -149,7 +151,7 @@ Accounts are files in `data/users/`, one per user, holding a salted PBKDF2 hash 
 
 Settings for testing, passed to Java as `-D` options:
 - `-Dlava.firstRound=20` starts every game at round 20 (to meet the Overlord without surviving 19 rounds first)
-- `-Dlava.pushingRound=1` turns pushing on from the first round
+- `-Ddesert.thirstSecs=8` makes a full canteen last 8 seconds, to test dying of thirst
 - `-Dlava.maxTiles=4` caps the lava at 4 tiles a round, so you can stay alive long enough to watch a hazard
 - `-Dmoon.ufoEvery=3000` sends a UFO every 3 seconds (from round 3), every time
 
@@ -179,7 +181,7 @@ src/server/
   game/Worlds.java     the six maps (2026)
   game/Room.java       one game: its world, its players, its clock (2026)
   game/Rooms.java      the menu, a room for every single player, the one multiplayer room (2026)
-  game/Hazards.java    cars, snakes, volcanoes, aliens, blasters, UFOs and the Overlord (2026)
+  game/Hazards.java    cars, muggers, snakes, thirst, volcanoes, aliens, blasters, UFOs and the Overlord (2026)
   game/login/          LoginHandler, User
   game/entity/         Entity, Player, the managers (the beginnings of a game)
   command/             the console commands

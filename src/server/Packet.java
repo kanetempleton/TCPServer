@@ -52,6 +52,8 @@ public class Packet {
     public static final String FIRE = "FIRE";       // the moon: fire your blaster
     public static final String MASH = "MASH";       // the moon: one press toward escaping a UFO's beam
     public static final String AMMO = "AMMO";       // the moon: how many shots your blaster has left
+    public static final String WATER = "WATER";     // the desert: how much water you have left, 0 to 100 (to you only)
+    public static final String RECORDS = "RECORDS"; // every world's records and who holds them
 
     public static final String OPEN = "[%[", CLOSE = "]%]";
     /** Longest packet the server will accept, in characters. */

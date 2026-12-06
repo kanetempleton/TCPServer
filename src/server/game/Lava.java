@@ -12,7 +12,11 @@
     kill you (Hazards.java). Alone, you pick the world and play for its world
     record. With others, the lobby votes on the world (a tie is settled at
     random among the tied worlds, and no votes at all means any world), the last one standing
-    wins, and from round 16 you can shove each other (World.java).
+    wins, and you can shove each other the whole game (World.java).
+
+    In the city, every round's lava also fills one whole block of sidewalk,
+    a different one each time, so nobody can sit out the game on one patch
+    of pavement away from the cars.
 
     Everything here runs on the server thread (NIOServer calls tick() from its
     loop, and packets arrive on the same thread), so there is nothing to lock.
@@ -28,8 +32,12 @@
             TILES <id> BUBBLE|LAVA|NONE <x,y;x,y;...>
             ALIVE <id> <player id> 1|0 [cause]  1 = playing, 0 = dead or spectating.
                   cause, when someone dies: LAVA, RIVER, ERUPTION, SNAKE, ALIEN, LASER, CRATER, UFO,
-                  BOSS (sliced by the Overlord), SLAM (the Overlord's ground slam), LEFT
+                  BOSS (sliced by the Overlord), SLAM (the Overlord's ground slam), CAR, THIRST (the desert),
+                  MUGGER (the city), LEFT
             OVER  <id> <headline>|<record line>|<1 if you just set the world record>
+            RECORDS <id> <world>,<solo rounds>,<holder>,<multiplayer rounds>,<holders>;...   all six worlds'
+                  records and who holds them (holders joined with /, "-" for nobody yet). Sent when
+                  a world is to be picked or voted on, and to anyone who logs in.
  */
 package server.game;
 
@@ -60,7 +68,6 @@ public class Lava {
     public static final long OVER_MS = 8000;       // results on screen
     public static final long LAVA_MS = 1600;       // how long the lava stays hot
     public static final int FIRST_ROUND = Integer.getInteger("lava.firstRound", 1);       // for testing: start games later
-    public static final int PUSHING_ROUND = Integer.getInteger("lava.pushingRound", 16);   // "after round 15" (lower it for testing)
     public static final int MAX_TILES = Integer.getInteger("lava.maxTiles", Integer.MAX_VALUE);   // for testing: less lava
 
     private Phase phase = Phase.IDLE;
@@ -152,6 +159,7 @@ public class Lava {
     /* between games: alone, you pick a world; in the multiplayer lobby, everyone gets ready */
     private void waitForGame() {
         picked = -1;
+        sendAll(Packet.RECORDS, recordsLine());
         if (room.solo) {
             setPhase(Phase.PICK, 0);
             room.message("Pick a world to play in.");
@@ -281,7 +289,7 @@ public class Lava {
         room.hazards.gameStarted(System.currentTimeMillis());
         if (!room.solo)
             Rooms.menus();   // the menu shows whether the multiplayer game is on
-        room.message(playing == 1 ? "The floor is lava! Good luck." : "The floor is lava! " + playing + " players. Last one standing wins.");
+        room.message(playing == 1 ? "The floor is lava! Good luck." : "The floor is lava! " + playing + " players. Last one standing wins. Walk into a player to shove them; walk back into them to hold your ground.");
         nextRound();
     }
 
@@ -290,8 +298,6 @@ public class Lava {
         diedThisRound.clear();
         room.hazards.roundStarted(round);   // a volcano's old lava hardens, old stone crumbles
         tiles = pickTiles();
-        if (round == PUSHING_ROUND && playing > 1)
-            room.message("Round " + round + ": PUSHING IS ON! Walk into a player to shove them. Walk back into them to hold your ground.");
         setPhase(Phase.READY, round == 1 ? 3000 : 1600);
     }
 
@@ -326,9 +332,9 @@ public class Lava {
         return P.spectating || (running() || phase == Phase.OVER) && !(P.alive && P.inGame);
     }
 
-    /** late in a multiplayer game, players can shove each other */
+    /** in a game, players can shove each other */
     public boolean pushing() {
-        return running() && round >= PUSHING_ROUND && playing > 1;
+        return running();
     }
 
     public int round() { return round; }
@@ -345,6 +351,9 @@ public class Lava {
     private List<int[]> pickTiles() {
         List<int[]> floor = room.world.ground(room.world.spawnX(), room.world.spawnY());
         int want = Math.min(Math.min(4 + 4 * round, (int) (floor.size() * 0.7)), MAX_TILES);
+        List<int[]> block = room.world.current() == Worlds.CITY ? sidewalkBlock() : new ArrayList<>();
+        for (int[] b : block)                        // the city: that whole block of sidewalk, on top of the usual lava
+            floor.removeIf(t -> t[0] == b[0] && t[1] == b[1]);
         List<Player> alive = new ArrayList<>();
         for (Player p : room.players())
             if (p.alive && p.inGame)
@@ -366,7 +375,50 @@ public class Lava {
                 i++;
             picked.add(floor.remove(i));
         }
+        picked.addAll(block);
         return picked;
+    }
+
+    private int lastBlock = -1;
+
+    /* the city: one block of sidewalk (pavement between the roads, the buildings and the edge), all of it,
+       a different block from last round's */
+    private List<int[]> sidewalkBlock() {
+        List<List<int[]>> blocks = new ArrayList<>();
+        boolean[][] seen = new boolean[World.HEIGHT][World.WIDTH];
+        for (int y = 0; y < World.HEIGHT; y++)
+            for (int x = 0; x < World.WIDTH; x++) {
+                if (seen[y][x] || room.world.tile(x, y) != '.')
+                    continue;
+                List<int[]> b = new ArrayList<>();
+                java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+                q.add(new int[]{x, y});
+                seen[y][x] = true;
+                while (!q.isEmpty()) {
+                    int[] t = q.poll();
+                    b.add(t);
+                    for (char d : "NSEW".toCharArray()) {
+                        int[] v = World.delta(d);
+                        int nx = t[0] + v[0], ny = t[1] + v[1];
+                        if (room.world.tile(nx, ny) == '.' && !seen[ny][nx]) {
+                            seen[ny][nx] = true;
+                            q.add(new int[]{nx, ny});
+                        }
+                    }
+                }
+                blocks.add(b);
+            }
+        if (blocks.isEmpty())
+            return new ArrayList<>();
+        int pick = random.nextInt(blocks.size());
+        if (pick == lastBlock && blocks.size() > 1)
+            pick = (pick + 1 + random.nextInt(blocks.size() - 1)) % blocks.size();
+        lastBlock = pick;
+        List<int[]> out = new ArrayList<>();
+        for (int[] t : blocks.get(pick))
+            if (room.world.safe(t[0], t[1]))
+                out.add(t);
+        return out;
     }
 
     void kill(Player p, String how, String cause) {
@@ -399,6 +451,7 @@ public class Lava {
     /* ...and is now on the map: show them the game as it stands */
     public void joined(Player P) {
         int me = P.getServerID();
+        Main.server.clientHandler.sendMessage(me, Packet.RECORDS, recordsLine());
         Main.server.clientHandler.sendMessage(me, Packet.PHASE, phaseLine(phaseEnds - System.currentTimeMillis()));
         if (phase == Phase.BUBBLE)
             Main.server.clientHandler.sendMessage(me, Packet.TILES, "BUBBLE " + list(tiles));
@@ -464,7 +517,7 @@ public class Lava {
                 rec[2] = date;
                 saveRecords(all);
             }
-            String record = world + " world record: " + rec[0] + (rec[0].equals("1") ? " round" : " rounds");
+            String record = world + " world record: " + rec[0] + (rec[0].equals("1") ? " round" : " rounds") + (rec[1].equals("-") ? "" : " by " + rec[1]);
             lastOver = solo.getName() + " survived " + rr + "!|" + record + "|0";
             for (Player p : online) {
                 String headline = p == solo ? "You survived " + rr + "!" : solo.getName() + " survived " + rr + "!";
@@ -490,6 +543,7 @@ public class Lava {
             sendAll(Packet.OVER, lastOver);
         }
         System.out.println("[Lava] Game over in the " + world + " after " + rr + " (" + names + ")");
+        sendAll(Packet.RECORDS, recordsLine());
         for (Player p : online)
             p.inGame = false;
         room.hazards.gameEnded();
@@ -521,6 +575,16 @@ public class Lava {
             } catch (NumberFormatException e) { /* skip a bad line */ }
         }
         return all;
+    }
+
+    /* RECORDS: <world>,<solo rounds>,<holder>,<multiplayer rounds>,<holders>;... */
+    private String recordsLine() {
+        String[][] all = loadRecords();
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < all.length; i++)
+            b.append(i == 0 ? "" : ";").append(i + 1).append(',').append(all[i][0]).append(',').append(all[i][1])
+             .append(',').append(all[i][3]).append(',').append(all[i][4]);
+        return b.toString();
     }
 
     private void saveRecords(String[][] all) {

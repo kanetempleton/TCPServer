@@ -9,14 +9,16 @@
     Moving:
         - players are solid: you can't walk onto a tile another player is on.
           The dead and the spectators are ghosts and walk through everyone.
-        - from round 16 of a multiplayer game, walking into a player shoves
-          them a tile, and you step into their place. If they are walking
-          into you at the same time, the two pushes cancel out.
+        - in a game, walking into another player shoves them a tile, and you
+          step into their place. If they are walking into you at the same
+          time, the two pushes cancel out.
         - on ice you slide: you keep going the way you were going until you
           reach a tile that isn't ice, or something stops you.
         - a moon crater is like a lava river: off limits outside a game, and in
           one, step (or get shoved) into it and you fall in.
         - a player a UFO is beaming up can't walk, and can't be shoved.
+        - in the desert you can wade into the water (and drink: Hazards.java).
+          The game's lava never falls on water.
 
     Everything here runs on the server thread, the one that reads packets,
     so there is nothing to lock.
@@ -87,7 +89,12 @@ public class World {
     /** a tile you can set foot on (lava and craters included: you just won't survive them). A volcano's stone can't be walked on. */
     public boolean walkable(int x, int y) {
         char t = tile(x, y);
-        return (t == '.' || t == '=' || t == '_' || t == 'L' || t == 'O' || road(t)) && !room.hazards.stoneAt(x, y);
+        return (t == '.' || t == '=' || t == '_' || t == 'L' || t == 'O' || road(t) || water(x, y)) && !room.hazards.stoneAt(x, y);
+    }
+
+    /** desert water: you can wade in and drink, and the lava never falls on it */
+    public boolean water(int x, int y) {
+        return world == Worlds.DESERT && tile(x, y) == '~';
     }
 
     /** a moon crater: fall in and you die */
@@ -261,7 +268,7 @@ public class World {
 
     /* move(P, dir):
         one step north, south, east or west: blocked by walls and by other
-        players, or, late in a multiplayer game, a shove
+        players, or, in a game, a shove
     */
     public void move(Player P, String d) {
         if (d.length() != 1 || delta(d.charAt(0)) == null)

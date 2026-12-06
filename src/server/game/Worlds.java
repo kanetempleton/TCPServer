@@ -10,7 +10,7 @@
         _  ice: you slide until you reach something that isn't    walkable
         L  a lava river: walk on it and you're dead                walkable
         #  rock, a building                                        blocked
-        ~  water                                                   blocked
+        ~  water                    blocked (in the desert you can wade in and drink)
         T  a tree, a pine, a cactus                                blocked
         V  a volcano, which erupts                                 blocked
         o  a snake's burrow                                        blocked
@@ -32,10 +32,10 @@ public final class Worlds {
     public static final String[] BLURB = {
         "Grass, water, rock, and the floor.",
         "Ice is slippery: step on it and you slide until you reach snow.",
-        "Snakes come out of the burrows, and one bite kills.",
-        "The lava rivers are always hot. Keep away from a volcano that rumbles.",
-        "Cars don't stop for anybody. Stand in the road and you get shoved.",
-        "Hardly any gravity, so you move slowly. Don't fall in a crater. Grab blasters, dodge UFOs, and from round 5, aliens land.",
+        "Snakes come out of the burrows, and one bite kills. The heat dries you out: wade into the water to drink, or die of thirst.",
+        "The lava rivers are always hot. Keep away from a volcano that rumbles: its lava stays for 6 rounds.",
+        "Cars don't stop for anybody, muggers come out of the buildings, and every round a whole block of sidewalk turns to lava.",
+        "Hardly any gravity, so you move slowly. Don't fall in a crater. Grab blasters, dodge UFOs, and from round 3, aliens land: 5 shots to bring one down.",
     };
 
     /** how often a player may step, in ms. On the moon there is hardly any gravity. */
@@ -62,18 +62,18 @@ public final class Worlds {
         },
         { // 2 Winter
             "#########################",
-            "#.....T.....____....T...#",
-            "#..T.......______.......#",
-            "#.....##...______...##..#",
+            "#__...T.....____....T___#",
+            "#__T.......______....___#",
+            "#_....##...______...##..#",
             "#..........____.....##..#",
             "#.T..====.........T.....#",
             "#....=......=======.....#",
-            "#....=..______....=.__..#",
+            "#__..=..______....=.__..#",
             "#.##.=..______....=____.#",
             "#....=...____.....=.__T.#",
-            "#..T.=............=.....#",
-            "#....=========....=.##..#",
-            "#.T.......T.......T.....#",
+            "#..T.=..________..=.___.#",
+            "#____=========....=.##..#",
+            "#.T.___...T...___.T..__.#",
             "#########################",
         },
         { // 3 Desert
@@ -96,16 +96,16 @@ public final class Worlds {
             "#########################",
             "#.....LL........#.......#",
             "#..V..LL....V...#...V...#",
-            "#......L............LL..#",
-            "#..##..L......##....LL..#",
+            "#......L..........V.LL..#",
+            "#..##..L.....V##....LL..#",
             "#......=................#",
             "#..===.L......V.....V...#",
             "#..=...L............##..#",
             "#V.=...LL......LLL......#",
-            "#..=..##L......LLL...V..#",
+            "#..=..##L..V...LLL...V..#",
             "#..=....L.....LL........#",
             "#.V.....=....LL.....##..#",
-            "#............L..........#",
+            "#.....V......L...V......#",
             "#########################",
         },
         { // 5 City: two-lane roads, one way per lane, driving on the right
