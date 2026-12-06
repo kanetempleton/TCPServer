@@ -3,7 +3,7 @@
     own clock. Written by Kane Templeton, 2026.
 
     The multiplayer room also sends, with its roster:
-        VOTES <id> <player id>:<world 1-6>;...   who voted for which world (or NONE)
+        VOTES <id> <player id>:<world 1-8>;...   who voted for which world (or NONE)
 
     There is one multiplayer room, which everyone who picks Multiplayer joins,
     and a room of its own for every single player (Rooms.java).

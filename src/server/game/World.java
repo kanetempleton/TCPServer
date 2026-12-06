@@ -19,6 +19,12 @@
         - a player a UFO is beaming up can't walk, and can't be shoved.
         - in the desert you can wade into the water (and drink: Hazards.java).
           The game's lava never falls on water.
+        - Pac-Man: you start in the ghost house, and once you've stepped out of
+          it (and its door) you can't go back in. The tunnel on the middle row
+          wraps round to the other side of the map.
+        - Chaos: the walls are dealt again every round (Hazards.java decides
+          where, this class keeps them and sends the new map), and sometimes
+          your controls are reversed.
 
     Everything here runs on the server thread, the one that reads packets,
     so there is nothing to lock.
@@ -31,7 +37,7 @@
 
         server -> client
             YOU    <id> <player id>       which of the players is you
-            WORLD  <id> <number> <name> <step ms>   the world: 1 to 6, and how fast you can walk in it
+            WORLD  <id> <number> <name> <step ms>   the world: 1 to 8, and how fast you can walk in it
             MAP    <id> <width> <height> <rows>     its map, one character per tile (see Worlds.java)
             PLAYER <id> <player id> <name> <x> <y>  a player appeared or moved
             LEAVE  <id> <player id>       a player left
@@ -75,10 +81,32 @@ public class World {
     public int spawnX() { return Worlds.SPAWN[world][0]; }
     public int spawnY() { return Worlds.SPAWN[world][1]; }
 
+    private char[][] live;   // Chaos: this round's map
+
     public char tile(int x, int y) {
         if (x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT)
             return '#';
+        if (world == Worlds.CHAOS && live != null)
+            return live[y][x];
         return Worlds.MAPS[world][y].charAt(x);
+    }
+
+    /** Chaos: a new map for everyone (its edge stays) */
+    public void reshape(char[][] map) {
+        live = map;
+        for (Player p : room.players())
+            sendMap(p);
+    }
+
+    /** Pac-Man: the ghost house or its door */
+    public boolean house(int x, int y) {
+        char t = tile(x, y);
+        return world == Worlds.PACMAN && (t == 'H' || t == '-');
+    }
+
+    /** Pac-Man's floor: anywhere but a wall (the house too) */
+    private static boolean pacFloor(char t) {
+        return t == '*' || t == ',' || t == 'H' || t == '-';
     }
 
     /** a lane of a city road (< > ^ v, the way it goes) or a crossing (+) */
@@ -89,7 +117,7 @@ public class World {
     /** a tile you can set foot on (lava and craters included: you just won't survive them). A volcano's stone can't be walked on. */
     public boolean walkable(int x, int y) {
         char t = tile(x, y);
-        return (t == '.' || t == '=' || t == '_' || t == 'L' || t == 'O' || road(t) || water(x, y)) && !room.hazards.stoneAt(x, y);
+        return (t == '.' || t == '=' || t == '_' || t == 'L' || t == 'O' || road(t) || water(x, y) || pacFloor(t)) && !room.hazards.stoneAt(x, y);
     }
 
     /** desert water: you can wade in and drink, and the lava never falls on it */
@@ -103,7 +131,7 @@ public class World {
     /** ground: where players are put, and where the game's lava can fall */
     public boolean safe(int x, int y) {
         char t = tile(x, y);
-        return (t == '.' || t == '=' || t == '_' || road(t)) && !room.hazards.stoneAt(x, y) && !room.hazards.hotAt(x, y);
+        return (t == '.' || t == '=' || t == '_' || road(t) || pacFloor(t)) && !room.hazards.stoneAt(x, y) && !room.hazards.hotAt(x, y);
     }
 
     public boolean ice(int x, int y) { return tile(x, y) == '_'; }
@@ -115,6 +143,8 @@ public class World {
     private boolean canEnter(Player P, int x, int y) {
         if (!walkable(x, y))
             return false;
+        if (P.leftHouse && house(x, y) && !room.lava.ghost(P))
+            return false;                     // Pac-Man: no going back into the ghost house
         return !deadly(x, y) || room.lava.playingNow(P);
     }
 
@@ -129,14 +159,15 @@ public class World {
     /* switch to another world: everybody online moves there */
     public void setWorld(int w) {
         world = w;
+        live = null;
         room.hazards.reset();
         List<Player> online = room.players();
         for (Player p : online) {
             p.slideDir = 0;
             sendWorld(p);
         }
-        List<int[]> spots = ground(spawnX(), spawnY());
-        int take = Math.min(spots.size(), Math.max(12, online.size() * 4));
+        List<int[]> spots = world == Worlds.PACMAN ? houseTiles() : ground(spawnX(), spawnY());
+        int take = world == Worlds.PACMAN ? spots.size() : Math.min(spots.size(), Math.max(12, online.size() * 4));
         List<int[]> near = new ArrayList<>(spots.subList(0, take));
         Collections.shuffle(near);
         int i = 0;
@@ -150,18 +181,33 @@ public class World {
     }
 
     private void sendWorld(Player p) {
-        ClientHandler ch = Main.server.clientHandler;
-        ch.sendMessage(p.getServerID(), Packet.WORLD, (world + 1) + " " + name() + " " + stepMs());
+        Main.server.clientHandler.sendMessage(p.getServerID(), Packet.WORLD, (world + 1) + " " + name() + " " + stepMs());
+        sendMap(p);
+    }
+
+    private void sendMap(Player p) {
         StringBuilder rows = new StringBuilder();
-        for (String r : Worlds.MAPS[world])
-            rows.append(r);
-        ch.sendMessage(p.getServerID(), Packet.MAP, WIDTH + " " + HEIGHT + " " + rows);
+        for (int y = 0; y < HEIGHT; y++)
+            for (int x = 0; x < WIDTH; x++)
+                rows.append(tile(x, y));
+        Main.server.clientHandler.sendMessage(p.getServerID(), Packet.MAP, WIDTH + " " + HEIGHT + " " + rows);
+    }
+
+    /** Pac-Man: the inside of the ghost house, middle first */
+    public List<int[]> houseTiles() {
+        List<int[]> out = new ArrayList<>();
+        for (int y = 0; y < HEIGHT; y++)
+            for (int x = 0; x < WIDTH; x++)
+                if (tile(x, y) == 'H')
+                    out.add(new int[]{x, y});
+        out.sort((a, b) -> Math.abs(a[0] - spawnX()) + Math.abs(a[1] - spawnY()) - Math.abs(b[0] - spawnX()) - Math.abs(b[1] - spawnY()));
+        return out;
     }
 
     /** ground on the map itself, whatever lava or stone is on it right now */
     public boolean terrain(int x, int y) {
         char t = tile(x, y);
-        return t == '.' || t == '=' || t == '_' || road(t);
+        return t == '.' || t == '=' || t == '_' || road(t) || pacFloor(t);
     }
 
     /* the ground that's safe right now, among the map's ground reachable from (x, y), nearest first.
@@ -275,6 +321,8 @@ public class World {
             return;
         char dir = d.charAt(0);
         long now = System.currentTimeMillis();
+        if (now < P.reverseUntil)
+            dir = opposite(dir);  // Chaos: reversed controls
         P.lastDir = dir;          // remembered even when the step itself is too soon: it's how pushing back works
         P.lastDirAt = now;
         if (P.slideDir != 0)
@@ -284,9 +332,10 @@ public class World {
         if (now - P.lastMove < stepMs() - 20)
             return;
         int[] v = delta(dir);
-        int tx = P.getX() + v[0], ty = P.getY() + v[1];
+        int tx = wrapX(P.getX() + v[0], ty(P, v)), ty = P.getY() + v[1];
         if (!canEnter(P, tx, ty) || room.hazards.blocks(tx, ty))
             return;
+        P.portalLock = false;     // a real step: the next portal works again
         if (!room.lava.ghost(P)) {
             Player other = solidAt(tx, ty, P);
             if (other != null) {
@@ -310,6 +359,28 @@ public class World {
         place(P, tx, ty, dir);
     }
 
+    private static int ty(Player P, int[] v) { return P.getY() + v[1]; }
+
+    /** Pac-Man's tunnel: off one side of the map and on at the other, where the edge is open */
+    public int wrapX(int x, int y) {
+        if (world != Worlds.PACMAN)
+            return x;
+        if (x < 0 && tile(0, y) == ',')
+            return WIDTH - 1;
+        if (x >= WIDTH && tile(WIDTH - 1, y) == ',')
+            return 0;
+        return x;
+    }
+
+    /** Chaos: a portal puts a player down somewhere else */
+    public void teleport(Player P, int x, int y) {
+        P.slideDir = 0;
+        P.portalLock = true;
+        P.setPosition(x, y);
+        broadcast(Packet.PLAYER, describe(P));
+        room.lava.arrived(P);
+    }
+
     /** shove a player one tile (a car does this); false if they can't go there */
     public boolean shove(Player P, char dir) {
         int[] v = delta(dir);
@@ -324,6 +395,8 @@ public class World {
     /* put a player on a tile they walked, slid or were shoved onto */
     private void place(Player P, int x, int y, char dir) {
         P.setPosition(x, y);
+        if (world == Worlds.PACMAN && !house(x, y))
+            P.leftHouse = true;
         broadcast(Packet.PLAYER, describe(P));
         if (ice(x, y)) {
             P.slideDir = dir;

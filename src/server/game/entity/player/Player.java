@@ -27,6 +27,9 @@ public class Player extends Entity {
     public int ammo;                // the moon: shots left in your blaster (Hazards)
     public double water = 100;      // the desert: 100 is fully hydrated, 0 is dead of thirst (Hazards)
     public int waterSent = -1;      // the last water level they were told
+    public boolean leftHouse;       // Pac-Man: out of the ghost house, and can't go back in
+    public long reverseUntil;       // Chaos: walking goes the opposite way until then
+    public boolean portalLock;      // Chaos: just came out of a portal; it won't send them back until they step
     public long lastFire;
     public int abductedBy;          // the moon: the UFO beaming you up (its npc id), 0 if none
     public long abductEnds, lastMash;

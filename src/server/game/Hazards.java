@@ -25,7 +25,18 @@
                  beams you up: press MASH 50 times in 10 seconds or you're gone.
                  On rounds 10, 20, 30... the Overlord lands: a boss with a health
                  bar, a four-way laser, a ground slam, and aliens it calls down.
-                 (On a round that's both, both come.)
+                 (On a round that's both, both come.) The Overlord has 20 health,
+                 10 more for every other player in a multiplayer game, and 4
+                 more each time it comes back.
+        Pac-Man  you're a ghost. Pac-Man goes round the maze eating the dots;
+                 touch him and you die. When he eats a power pellet the ghosts
+                 go blue and he hunts the nearest one for a few seconds (fewer
+                 every level). When he's eaten every dot, the round starts over
+                 with everyone back in the ghost house, and he's faster.
+        Chaos    the walls are dealt again every round. Portals, in pairs, throw
+                 you across the map. From round 2 entities come through the walls
+                 after you. From round 3 reality flips now and then, and your
+                 controls are reversed for a few seconds.
 
     (Ice and the lava rivers are part of the map: see World.java.)
 
@@ -34,6 +45,9 @@
     Packets it sends:
         NPC <id> <npc id> CAR|SNAKE|UFO|MUGGER <x> <y> <N|S|E|W>   appeared or moved
         NPC <id> <npc id> ALIEN <x> <y> <dir> <hp> <max hp>       an alien
+        NPC <id> <npc id> PACMAN <x> <y> <dir> <1 if hunting>     Pac-Man
+        NPC <id> <npc id> ENTITY <x> <y> <dir>                    Chaos: an entity
+        NPC <id> <npc id> PORTAL <x> <y> <dir> <pair>             Chaos: a portal, and which pair it's in
         NPC <id> <npc id> BLASTER <x> <y> <dir> <shots>           a blaster lying on the ground
         NPC <id> <npc id> BOSS <x> <y> <dir> <hp> <max hp>        the Overlord
         NPC <id> <npc id> GONE
@@ -50,6 +64,10 @@
         FX  <id> BOOM <x> <y> <radius>               ...now
         AMMO <id> <shots>                            your blaster's shots (to you only)
         WATER <id> <0-100>                           how much water you have left, in the desert (to you only)
+        DOTS <id> <dots> <pellets>                   Pac-Man: every dot and power pellet left, each x,y;x,y;... or NONE
+        FX  <id> EAT <x> <y>                         Pac-Man ate the dot (or pellet) here
+        FX  <id> SCARED <ms>                         the ghosts are blue for ms (0: they aren't any more)
+        FX  <id> INVERT <ms>                         Chaos: everyone's controls are reversed for ms
 
     Packets it reads:
         FIRE <id>                                    fire your blaster
@@ -122,6 +140,8 @@ public class Hazards {
         for (Npc n : npcs)
             sendAll(Packet.NPC, n.id + " GONE");
         npcs.clear();
+        dots = null;
+        scaredUntil = 0;
         rumbles.clear();
         landing.clear();
         rattles.clear();
@@ -141,6 +161,9 @@ public class Hazards {
         nextLanding = 0;
         nextMugger = now + 4000;
         lastThirst = now;
+        nextInvert = now + 9000 + random.nextInt(6000);
+        if (room.world.current() == Worlds.PACMAN)
+            newMaze(now, 1);
         for (Player p : room.players()) {           // everyone starts the game with a full canteen
             p.water = 100;
             p.waterSent = -1;
@@ -186,6 +209,8 @@ public class Hazards {
 
     /** a new round: eruption lava that has been down 3 rounds hardens into stone, and stone 3 rounds old crumbles */
     public void roundStarted(int round) {
+        if (room.world.current() == Worlds.CHAOS)
+            chaosRound(round);
         if (room.world.current() == Worlds.MOON && round > 0 && round % 10 == 0)
             bossArrives(System.currentTimeMillis(), round);
         boolean changed = false;
@@ -233,6 +258,11 @@ public class Hazards {
             Main.server.clientHandler.sendMessage(me, Packet.FX, "RUMBLE " + r[0] + " " + r[1] + " " + Math.max(0, r[2] - now) + " " + tiles(landing.get((int) (r[1] * World.WIDTH + r[0]))));
         if (!hot.isEmpty() || !stone.isEmpty())
             Main.server.clientHandler.sendMessage(me, Packet.HOT, hotList());
+        if (dots != null) {
+            Main.server.clientHandler.sendMessage(me, Packet.DOTS, dotsLine());
+            if (now < scaredUntil)
+                Main.server.clientHandler.sendMessage(me, Packet.FX, "SCARED " + (scaredUntil - now));
+        }
         for (Player p : room.players())
             if (p.abductedBy != 0)
                 Main.server.clientHandler.sendMessage(me, Packet.FX, "BEAM " + p.getGameID() + " " + p.abductedBy + " " + Math.max(0, p.abductEnds - now) + " " + ESCAPE_PRESSES);
@@ -253,6 +283,21 @@ public class Hazards {
             if (n.kind.equals("MUGGER") && n.x == x && n.y == y) {
                 room.lava.kill(P, " walked into a mugger and got stabbed!", "MUGGER");
                 return;
+            }
+            if (n.kind.equals("PACMAN") && n.x == x && n.y == y) {
+                room.lava.kill(P, " ran into Pac-Man!", "PACMAN");
+                return;
+            }
+            if (n.kind.equals("ENTITY") && n.x == x && n.y == y) {
+                room.lava.kill(P, " touched an entity and came apart!", "ENTITY");
+                return;
+            }
+            if (n.kind.equals("PORTAL") && n.x == x && n.y == y && !P.portalLock) {
+                Npc other = partner(n);
+                if (other != null && room.world.solidAt(other.x, other.y, P) == null) {
+                    room.world.teleport(P, other.x, other.y);
+                    return;
+                }
             }
             if (n.kind.equals("ALIEN") && Math.abs(n.x - x) + Math.abs(n.y - y) <= 1) {   // right next to it: same tile or a side, not a corner
                 room.lava.kill(P, " got too close to an alien!", "ALIEN");
@@ -280,6 +325,8 @@ public class Hazards {
             case Worlds.DESERT: if (room.lava.running()) { snakes(now); thirst(now); } break;
             case Worlds.VOLCANO: if (room.lava.running()) volcanoes(now); break;
             case Worlds.MOON: if (room.lava.running()) moon(now); break;
+            case Worlds.PACMAN: if (room.lava.running()) pacman(now); break;
+            case Worlds.CHAOS: if (room.lava.running()) chaos(now); break;
             default:
         }
     }
@@ -522,6 +569,351 @@ public class Hazards {
         if (level != p.waterSent) {
             p.waterSent = level;
             Main.server.clientHandler.sendMessage(p.getServerID(), Packet.WATER, "" + level);
+        }
+    }
+
+    // ------------------------------------------------------------ Pac-Man
+    //
+    // The players are the ghosts. Pac-Man goes round the maze after the nearest dot, and kills any ghost he touches.
+    // A power pellet turns the ghosts blue, and for a few seconds (fewer each level) he hunts the nearest one down.
+    // When every dot is gone the maze fills up again, everyone goes back in the ghost house, the round starts over,
+    // and he's faster: the next level.
+
+    private boolean[][] dots, pellets;
+    private int level;
+    private long scaredUntil;
+    public static final int PAC_X = 12, PAC_Y = 9;      // where he starts: just below the ghost house
+
+    /* a fresh maze: every dot and pellet back, Pac-Man at his start, the ghosts in their house */
+    private void newMaze(long now, int lvl) {
+        level = lvl;
+        dots = new boolean[World.HEIGHT][World.WIDTH];
+        pellets = new boolean[World.HEIGHT][World.WIDTH];
+        for (int y = 0; y < World.HEIGHT; y++)
+            for (int x = 0; x < World.WIDTH; x++) {
+                char t = room.world.tile(x, y);
+                dots[y][x] = t == '.' && (PAC_DOTS == 0 || Math.abs(x - PAC_X) + Math.abs(y - PAC_Y) <= PAC_DOTS);
+                pellets[y][x] = t == '*' && PAC_DOTS == 0;
+            }
+        for (Npc n : new ArrayList<>(npcs))
+            if (n.kind.equals("PACMAN"))
+                gone(n);
+        Npc pac = new Npc(nextId++, "PACMAN", PAC_X, PAC_Y);
+        pac.dir = 'W';
+        pac.nextMove = now + 2500;   // a moment for the ghosts to get going
+        npcs.add(pac);
+        sendAll(Packet.NPC, describe(pac));
+        if (scaredUntil != 0) {
+            scaredUntil = 0;
+            sendAll(Packet.FX, "SCARED 0");
+        }
+        sendAll(Packet.DOTS, dotsLine());
+        List<int[]> house = room.world.houseTiles();
+        int i = 0;
+        for (Player p : room.players()) {
+            p.leftHouse = false;
+            if (!room.lava.playingNow(p) && !(room.lava.phase() == Lava.Phase.LOBBY))
+                continue;
+            if (house.isEmpty())
+                break;
+            int[] t = house.get(i++ % house.size());
+            p.slideDir = 0;
+            p.setPosition(t[0], t[1]);
+            room.world.broadcast(Packet.PLAYER, room.world.describe(p));
+        }
+    }
+
+    private String dotsLine() {
+        List<int[]> d = new ArrayList<>(), pl = new ArrayList<>();
+        for (int y = 0; y < World.HEIGHT; y++)
+            for (int x = 0; x < World.WIDTH; x++) {
+                if (dots[y][x]) d.add(new int[]{x, y});
+                if (pellets[y][x]) pl.add(new int[]{x, y});
+            }
+        return tiles(d) + " " + tiles(pl);
+    }
+
+    /* how often he moves: faster every level */
+    private static final long PAC_MS = Long.getLong("pacman.ms", 0);   // for testing: a faster Pac-Man
+    private static final int PAC_DOTS = Integer.getInteger("pacman.dots", 0);   // for testing: only the dots this near his start
+
+    private long pacMs() {
+        if (PAC_MS > 0)
+            return PAC_MS;
+        return Math.max(115, 230 - 15L * (level - 1));
+    }
+
+    /* how long the ghosts stay blue: 6 seconds on level 1, a second less each level, never under 1.5 */
+    private static final long SCARED_MS = Long.getLong("pacman.scaredMs", 0);   // for testing
+
+    private long scaredMs() {
+        if (SCARED_MS > 0)
+            return SCARED_MS;
+        return Math.max(1500, 7000 - 1000L * level);
+    }
+
+    private void pacman(long now) {
+        if (dots == null)
+            newMaze(now, 1);
+        if (scaredUntil != 0 && now >= scaredUntil) {
+            scaredUntil = 0;
+            sendAll(Packet.FX, "SCARED 0");
+            for (Npc n : npcs)
+                if (n.kind.equals("PACMAN"))
+                    sendAll(Packet.NPC, describe(n));
+        }
+        for (Npc pac : new ArrayList<>(npcs)) {
+            if (!pac.kind.equals("PACMAN") || now < pac.nextMove || !room.lava.running())
+                continue;
+            pac.nextMove = now + pacMs();
+            boolean hunting = now < scaredUntil;
+            char dir = 0;
+            if (hunting)
+                dir = pacPath(pac, true);
+            if (dir == 0)
+                dir = pacPath(pac, false);
+            if (dir == 0)
+                continue;
+            int[] v = World.delta(dir);
+            pac.x = room.world.wrapX(pac.x + v[0], pac.y);
+            pac.y += v[1];
+            pac.dir = dir;
+            sendAll(Packet.NPC, describe(pac));
+            for (Player p : room.players())
+                if (room.lava.playingNow(p) && p.getX() == pac.x && p.getY() == pac.y)
+                    room.lava.kill(p, hunting ? " was eaten by Pac-Man!" : " ran into Pac-Man!", "PACMAN");
+            eat(pac, now);
+        }
+    }
+
+    /* Pac-Man eats what's on his tile; a pellet scares the ghosts; the last dot clears the maze */
+    private void eat(Npc pac, long now) {
+        int x = pac.x, y = pac.y;
+        if (dots[y][x] || pellets[y][x]) {
+            boolean power = pellets[y][x];
+            dots[y][x] = pellets[y][x] = false;
+            sendAll(Packet.FX, "EAT " + x + " " + y);
+            if (power) {
+                long ms = scaredMs();
+                scaredUntil = now + ms;
+                sendAll(Packet.FX, "SCARED " + ms);
+                sendAll(Packet.NPC, describe(pac));
+                room.message("Pac-Man ate a power pellet! He's coming for you. RUN!");
+            }
+        }
+        for (boolean[] row : dots)
+            for (boolean d : row)
+                if (d)
+                    return;
+        for (boolean[] row : pellets)
+            for (boolean d : row)
+                if (d)
+                    return;
+        room.message("Pac-Man cleared the maze! Level " + (level + 1) + ": back in the house, and he's faster.");
+        newMaze(now, level + 1);
+        room.lava.restartRound();
+    }
+
+    /* his next step along the shortest way through the maze (never into the ghost house, round through the tunnel):
+       to the nearest dot, or, hunting, to the nearest ghost he can reach. 0 if there's nowhere to go. */
+    private char pacPath(Npc pac, boolean hunting) {
+        int[][] from = new int[World.HEIGHT][World.WIDTH];
+        for (int[] r : from)
+            java.util.Arrays.fill(r, -1);
+        java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+        from[pac.y][pac.x] = 4;
+        q.add(new int[]{pac.x, pac.y});
+        String order = "NSEW";
+        while (!q.isEmpty()) {
+            int[] c = q.poll();
+            if (c[0] != pac.x || c[1] != pac.y) {
+                boolean goal;
+                if (hunting) {
+                    goal = false;
+                    for (Player p : room.players())
+                        if (room.lava.playingNow(p) && p.getX() == c[0] && p.getY() == c[1])
+                            goal = true;
+                } else
+                    goal = dots[c[1]][c[0]] || pellets[c[1]][c[0]];
+                if (goal) {                              // walk back to the first step
+                    int x = c[0], y = c[1];
+                    while (true) {
+                        char d = order.charAt(from[y][x]);
+                        int[] v = World.delta(d);
+                        int px = room.world.wrapX(x - v[0], y), py = y - v[1];
+                        if (px == -1) px = World.WIDTH - 1;
+                        if (px == pac.x && py == pac.y)
+                            return d;
+                        x = px;
+                        y = py;
+                    }
+                }
+            }
+            for (int k = 0; k < 4; k++) {
+                int[] v = World.delta(order.charAt(k));
+                int nx = room.world.wrapX(c[0] + v[0], c[1]), ny = c[1] + v[1];
+                if (nx < 0 || ny < 0 || nx >= World.WIDTH || ny >= World.HEIGHT || from[ny][nx] != -1)
+                    continue;
+                if (!room.world.walkable(nx, ny) || room.world.house(nx, ny))
+                    continue;
+                from[ny][nx] = k;
+                q.add(new int[]{nx, ny});
+            }
+        }
+        return 0;
+    }
+
+    /** Pac-Man: the ghosts are blue right now */
+    public boolean scared() {
+        return System.currentTimeMillis() < scaredUntil;
+    }
+
+    // ------------------------------------------------------------ Chaos
+    //
+    // Nothing stays the same. Every round the walls are dealt again and new portals open. From round 2, entities
+    // drift through the walls after the nearest player. From round 3, every so often reality flips and everyone's
+    // controls are reversed for a few seconds. (And the lava comes faster, and more of it: Lava.java.)
+
+    private long nextInvert;
+    public static final long INVERT_MS = 4000;
+
+    private void chaosRound(int round) {
+        // the walls: a few random blobs, never on or right next to a player, and never cutting anyone off
+        char[][] m = new char[World.HEIGHT][World.WIDTH];
+        for (int y = 0; y < World.HEIGHT; y++)
+            for (int x = 0; x < World.WIDTH; x++)
+                m[y][x] = x == 0 || y == 0 || x == World.WIDTH - 1 || y == World.HEIGHT - 1 ? '#' : '.';
+        int blobs = 10 + Math.min(10, round / 2);
+        for (int b = 0; b < blobs; b++) {
+            int x = 2 + random.nextInt(World.WIDTH - 4), y = 2 + random.nextInt(World.HEIGHT - 4);
+            int len = 1 + random.nextInt(4);
+            char d = "NSEW".charAt(random.nextInt(4));
+            for (int i = 0; i < len; i++) {
+                if (x > 0 && y > 0 && x < World.WIDTH - 1 && y < World.HEIGHT - 1)
+                    m[y][x] = '#';
+                int[] v = World.delta(random.nextInt(3) == 0 ? "NSEW".charAt(random.nextInt(4)) : d);
+                x += v[0];
+                y += v[1];
+            }
+        }
+        List<int[]> keep = new ArrayList<>();
+        for (Player p : room.players())
+            keep.add(new int[]{p.getX(), p.getY()});
+        keep.add(new int[]{room.world.spawnX(), room.world.spawnY()});
+        for (int[] k : keep)
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int x = k[0] + dx, y = k[1] + dy;
+                    if (x > 0 && y > 0 && x < World.WIDTH - 1 && y < World.HEIGHT - 1)
+                        m[y][x] = '.';
+                }
+        // everyone joined up: a straight-ish path from each player to the spawn
+        for (int[] k : keep) {
+            int x = k[0], y = k[1];
+            while (x != room.world.spawnX() || y != room.world.spawnY()) {
+                if (x != room.world.spawnX() && (y == room.world.spawnY() || random.nextBoolean()))
+                    x += x < room.world.spawnX() ? 1 : -1;
+                else
+                    y += y < room.world.spawnY() ? 1 : -1;
+                if (x > 0 && y > 0 && x < World.WIDTH - 1 && y < World.HEIGHT - 1)
+                    m[y][x] = '.';
+            }
+        }
+        // any floor the spawn can't reach becomes wall
+        boolean[][] seen = new boolean[World.HEIGHT][World.WIDTH];
+        java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+        q.add(new int[]{room.world.spawnX(), room.world.spawnY()});
+        seen[room.world.spawnY()][room.world.spawnX()] = true;
+        while (!q.isEmpty()) {
+            int[] c = q.poll();
+            for (char d : "NSEW".toCharArray()) {
+                int[] v = World.delta(d);
+                int nx = c[0] + v[0], ny = c[1] + v[1];
+                if (m[ny][nx] == '.' && !seen[ny][nx]) {
+                    seen[ny][nx] = true;
+                    q.add(new int[]{nx, ny});
+                }
+            }
+        }
+        for (int y = 0; y < World.HEIGHT; y++)
+            for (int x = 0; x < World.WIDTH; x++)
+                if (m[y][x] == '.' && !seen[y][x])
+                    m[y][x] = '#';
+        room.world.reshape(m);
+        // new portals: two pairs
+        for (Npc n : new ArrayList<>(npcs))
+            if (n.kind.equals("PORTAL"))
+                gone(n);
+        List<int[]> floor = room.world.ground(room.world.spawnX(), room.world.spawnY());
+        floor.removeIf(t -> nearest(t[0], t[1], 1) != null || npcAt(t[0], t[1]) != null);
+        Collections.shuffle(floor, random);
+        for (int pair = 0; pair < 2 && floor.size() >= 2; pair++) {
+            for (int k = 0; k < 2; k++) {
+                int[] t = floor.remove(floor.size() - 1);
+                Npc portal = new Npc(nextId++, "PORTAL", t[0], t[1]);
+                portal.target = pair;
+                npcs.add(portal);
+                sendAll(Packet.NPC, describe(portal));
+            }
+        }
+    }
+
+    /* the other portal of this one's pair */
+    private Npc partner(Npc portal) {
+        for (Npc n : npcs)
+            if (n != portal && n.kind.equals("PORTAL") && n.target == portal.target)
+                return n;
+        return null;
+    }
+
+    private void chaos(long now) {
+        int round = room.lava.round();
+        // entities: one on round 2, then one more every 2 rounds, up to 7
+        int want = round < 2 ? 0 : Math.min(7, round / 2);
+        if (count("ENTITY") < want) {
+            List<int[]> spots = new ArrayList<>();
+            for (int y = 1; y < World.HEIGHT - 1; y++)
+                for (int x = 1; x < World.WIDTH - 1; x++)
+                    if (nearest(x, y, 6) == null && npcAt(x, y) == null)
+                        spots.add(new int[]{x, y});
+            if (!spots.isEmpty()) {
+                int[] t = spots.get(random.nextInt(spots.size()));
+                Npc e = new Npc(nextId++, "ENTITY", t[0], t[1]);
+                e.nextMove = now + 1200;
+                npcs.add(e);
+                sendAll(Packet.NPC, describe(e));
+                room.message(count("ENTITY") == 1 ? "Something is coming through the walls." : "Another one.");
+            }
+        }
+        long gap = Math.max(260, 640 - 22L * round);
+        for (Npc e : new ArrayList<>(npcs)) {
+            if (!e.kind.equals("ENTITY") || now < e.nextMove || !room.lava.running())
+                continue;
+            e.nextMove = now + gap + random.nextInt(120);
+            Player prey = nearest(e.x, e.y, 99);
+            char dir;
+            if (prey != null && random.nextInt(10) < 8) {      // straight through anything, toward the nearest player
+                int dx = prey.getX() - e.x, dy = prey.getY() - e.y;
+                dir = dx != 0 && (dy == 0 || random.nextBoolean()) ? (dx > 0 ? 'E' : 'W') : (dy > 0 ? 'S' : 'N');
+            } else
+                dir = "NSEW".charAt(random.nextInt(4));
+            int[] v = World.delta(dir);
+            int nx = e.x + v[0], ny = e.y + v[1];
+            if (nx < 1 || ny < 1 || nx >= World.WIDTH - 1 || ny >= World.HEIGHT - 1)
+                continue;
+            step(e, dir);
+            for (Player p : room.players())
+                if (room.lava.playingNow(p) && p.getX() == e.x && p.getY() == e.y)
+                    room.lava.kill(p, " was taken by an entity!", "ENTITY");
+        }
+        // reality flips
+        if (round >= 3 && now >= nextInvert) {
+            nextInvert = now + INVERT_MS + 7000 + random.nextInt(8000);
+            for (Player p : room.players())
+                if (room.lava.playingNow(p))
+                    p.reverseUntil = now + INVERT_MS;
+            sendAll(Packet.FX, "INVERT " + INVERT_MS);
+            room.message("Reality flips. Your controls are reversed!");
         }
     }
 
@@ -1033,7 +1425,7 @@ public class Hazards {
             spots = room.world.ground(room.world.spawnX(), room.world.spawnY());
         int[] t = spots.get(random.nextInt(spots.size()));
         Npc b = new Npc(nextId++, "BOSS", t[0], t[1]);
-        b.hp = b.maxHp = 12 + 4 * (round / 10 - 1);
+        b.hp = b.maxHp = 20 + 10 * Math.max(0, room.lava.playing() - 1) + 4 * (round / 10 - 1);
         b.nextMove = now + 1500;
         b.cooldown = now + 3000;      // its cross laser
         b.slamNext = now + 7000;      // its ground slam
@@ -1186,6 +1578,10 @@ public class Hazards {
             d += " " + n.shots;
         else if (n.kind.equals("BOSS") || n.kind.equals("ALIEN"))
             d += " " + n.hp + " " + n.maxHp;
+        else if (n.kind.equals("PACMAN"))
+            d += " " + (System.currentTimeMillis() < scaredUntil ? 1 : 0);
+        else if (n.kind.equals("PORTAL"))
+            d += " " + n.target;
         return d;
     }
 

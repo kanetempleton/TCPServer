@@ -16,14 +16,17 @@
 
     In the city, every round's lava also fills one whole block of sidewalk,
     a different one each time, so nobody can sit out the game on one patch
-    of pavement away from the cars.
+    of pavement away from the cars. In Pac-Man, the whole ghost house turns
+    to lava every round, and when Pac-Man clears the maze the round starts
+    over with everyone back in the house. In Chaos there's more lava, and
+    less warning.
 
     Everything here runs on the server thread (NIOServer calls tick() from its
     loop, and packets arrive on the same thread), so there is nothing to lock.
 
     Packets:
         client -> server
-            PICK  <id> <1-6>                    the solo player picks a world. In the multiplayer
+            PICK  <id> <1-8>                    the solo player picks a world. In the multiplayer
                                                 lobby, it's your vote for the next world (0 takes it back).
         server -> client
             PHASE <id> <phase> <round> <ms left> <alive> <playing>
@@ -33,7 +36,7 @@
             ALIVE <id> <player id> 1|0 [cause]  1 = playing, 0 = dead or spectating.
                   cause, when someone dies: LAVA, RIVER, ERUPTION, SNAKE, ALIEN, LASER, CRATER, UFO,
                   BOSS (sliced by the Overlord), SLAM (the Overlord's ground slam), CAR, THIRST (the desert),
-                  MUGGER (the city), LEFT
+                  MUGGER (the city), PACMAN, ENTITY (Chaos), LEFT
             OVER  <id> <headline>|<record line>|<1 if you just set the world record>
             RECORDS <id> <world>,<solo rounds>,<holder>,<multiplayer rounds>,<holders>;...   all six worlds'
                   records and who holds them (holders joined with /, "-" for nobody yet). Sent when
@@ -111,11 +114,11 @@ public class Lava {
                 break;
             case READY:
                 sendAll(Packet.TILES, "BUBBLE " + list(tiles));
-                setPhase(Phase.BUBBLE, Math.max(1200, 3000 - 120L * (round - 1)));
+                setPhase(Phase.BUBBLE, (long) (pace() * Math.max(1200, 3000 - 120L * (round - 1))));
                 break;
             case BUBBLE:
                 sendAll(Packet.TILES, "NONE");
-                setPhase(Phase.CALM, Math.max(1000, 2600 - 100L * (round - 1)));
+                setPhase(Phase.CALM, (long) (pace() * Math.max(1000, 2600 - 100L * (round - 1))));
                 break;
             case CALM:
                 for (int[] t : tiles)
@@ -211,7 +214,7 @@ public class Lava {
         room.roster();
     }
 
-    /* PICK n (1 to 6): alone, the world you'll play; in the multiplayer lobby, your vote (0 takes it back) */
+    /* PICK n (1 to 8): alone, the world you'll play; in the multiplayer lobby, your vote (0 takes it back) */
     public void pick(Player P, String n) {
         int w;
         try {
@@ -301,6 +304,24 @@ public class Lava {
         setPhase(Phase.READY, round == 1 ? 3000 : 1600);
     }
 
+    /* Chaos gives less warning */
+    private double pace() {
+        return room.world.current() == Worlds.CHAOS ? 0.7 : 1;
+    }
+
+    /** Pac-Man cleared the maze: this round starts over (everyone is back in the ghost house) */
+    public void restartRound() {
+        if (!running())
+            return;
+        cool();
+        sendAll(Packet.TILES, "NONE");
+        tiles = pickTiles();
+        setPhase(Phase.READY, 3000);
+    }
+
+    /** how many players the game started with */
+    public int playing() { return playing; }
+
     private void setPhase(Phase p, long ms) {
         phase = p;
         phaseEnds = System.currentTimeMillis() + ms;
@@ -351,15 +372,37 @@ public class Lava {
     private List<int[]> pickTiles() {
         List<int[]> floor = room.world.ground(room.world.spawnX(), room.world.spawnY());
         int want = Math.min(Math.min(4 + 4 * round, (int) (floor.size() * 0.7)), MAX_TILES);
+        if (room.world.current() == Worlds.CHAOS)        // Chaos: half as much lava again
+            want = Math.min(Math.min(6 + 6 * round, (int) (floor.size() * 0.75)), MAX_TILES);
+        if (room.world.current() == Worlds.PACMAN) {     // Pac-Man: the ghost house, every time
+            List<int[]> house = room.world.houseTiles();
+            for (int y = 0; y < World.HEIGHT; y++)
+                for (int x = 0; x < World.WIDTH; x++)
+                    if (room.world.tile(x, y) == '-')
+                        house.add(new int[]{x, y});
+            for (int[] b : house)
+                floor.removeIf(t -> t[0] == b[0] && t[1] == b[1]);
+            List<int[]> picked = new ArrayList<>(house);
+            pickFrom(floor, picked, want);
+            return picked;
+        }
         List<int[]> block = room.world.current() == Worlds.CITY ? sidewalkBlock() : new ArrayList<>();
         for (int[] b : block)                        // the city: that whole block of sidewalk, on top of the usual lava
             floor.removeIf(t -> t[0] == b[0] && t[1] == b[1]);
+        List<int[]> picked = new ArrayList<>();
+        pickFrom(floor, picked, want);
+        picked.addAll(block);
+        return picked;
+    }
+
+    /* add up to "want" tiles from floor to picked, more likely near the players */
+    private void pickFrom(List<int[]> floor, List<int[]> picked, int want) {
         List<Player> alive = new ArrayList<>();
         for (Player p : room.players())
             if (p.alive && p.inGame)
                 alive.add(p);
-        List<int[]> picked = new ArrayList<>();
-        while (picked.size() < want && !floor.isEmpty()) {
+        int goal = picked.size() + want;
+        while (picked.size() < goal && !floor.isEmpty()) {
             double total = 0;
             double[] w = new double[floor.size()];
             for (int i = 0; i < w.length; i++) {
@@ -375,8 +418,6 @@ public class Lava {
                 i++;
             picked.add(floor.remove(i));
         }
-        picked.addAll(block);
-        return picked;
     }
 
     private int lastBlock = -1;

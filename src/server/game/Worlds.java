@@ -1,5 +1,5 @@
 /*
-    THE FLOOR IS LAVA: the six worlds. Written by Kane Templeton, 2026.
+    THE FLOOR IS LAVA: the eight worlds. Written by Kane Templeton, 2026.
 
     Every world is 25 x 14 tiles, one character per tile:
 
@@ -15,6 +15,13 @@
         V  a volcano, which erupts                                 blocked
         o  a snake's burrow                                        blocked
         O  a crater                                                walk in and you fall in (in a game)
+        *  Pac-Man: a power pellet (where one starts)              walkable
+        ,  Pac-Man: floor with no dot (the tunnel)                 walkable
+        H  Pac-Man: the ghost house, where you start               walkable, until you've left it
+        -  Pac-Man: the ghost house's door                         walkable, until you've left
+        (and in Pac-Man every . starts with a dot on it)
+
+    Chaos has no fixed map: its walls are dealt again every round (World.java).
 
     The lava of the game can only fall on . = and _, and only where a player
     could get to from the spawn.
@@ -23,10 +30,10 @@ package server.game;
 
 public final class Worlds {
 
-    public static final int MEADOW = 0, WINTER = 1, DESERT = 2, VOLCANO = 3, CITY = 4, MOON = 5;
-    public static final int COUNT = 6;
+    public static final int MEADOW = 0, WINTER = 1, DESERT = 2, VOLCANO = 3, CITY = 4, MOON = 5, PACMAN = 6, CHAOS = 7;
+    public static final int COUNT = 8;
 
-    public static final String[] NAMES = {"Meadow", "Winter", "Desert", "Volcano", "City", "Moon"};
+    public static final String[] NAMES = {"Meadow", "Winter", "Desert", "Volcano", "City", "Moon", "Pac-Man", "Chaos"};
 
     /** the line in the chat when a world opens */
     public static final String[] BLURB = {
@@ -36,12 +43,14 @@ public final class Worlds {
         "The lava rivers are always hot. Keep away from a volcano that rumbles: its lava stays for 6 rounds.",
         "Cars don't stop for anybody, muggers come out of the buildings, and every round a whole block of sidewalk turns to lava.",
         "Hardly any gravity, so you move slowly. Don't fall in a crater. Grab blasters, dodge UFOs, and from round 3, aliens land: 5 shots to bring one down.",
+        "You're a ghost. Get out of the ghost house before it turns to lava, and you can't go back in. Don't touch Pac-Man, and when he eats a power pellet, RUN.",
+        "Nothing here stays the same. Good luck.",
     };
 
     /** how often a player may step, in ms. On the moon there is hardly any gravity. */
-    public static final long[] STEP_MS = {110, 110, 110, 110, 110, 240};
+    public static final long[] STEP_MS = {110, 110, 110, 110, 110, 240, 110, 110};
 
-    public static final int[][] SPAWN = {{12, 4}, {12, 6}, {12, 6}, {12, 5}, {11, 6}, {12, 6}};
+    public static final int[][] SPAWN = {{12, 4}, {12, 6}, {12, 6}, {12, 5}, {11, 6}, {12, 6}, {12, 6}, {12, 6}};
 
     public static final String[][] MAPS = {
         { // 1 Meadow
@@ -138,6 +147,38 @@ public final class Worlds {
             "#.........#...O.........#",
             "#.##.....##.........#...#",
             "#......O...........O....#",
+            "#########################",
+        },
+        { // 7 Pac-Man: no dead ends; the tunnel on row 6 wraps round to the other side
+            "#########################",
+            "#*.....#.........#.....*#",
+            "#.##.#.#.###.###.#.#.##.#",
+            "#.......................#",
+            "#.##.#.#.###-###.#.#.##.#",
+            "#....#.#.#HHHHH#.#.#....#",
+            ",,,,.....#HHHHH#.....,,,,",
+            "#.##.#.#.#HHHHH#.#.#.##.#",
+            "#.##.#.#.#######.#.#.##.#",
+            "#.......................#",
+            "#.##.###.###.###.###.##.#",
+            "#*.#.................#.*#",
+            "#....#.............#....#",
+            "#########################",
+        },
+        { // 8 Chaos: just the edge. The walls inside are dealt again every round.
+            "#########################",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
+            "#.......................#",
             "#########################",
         },
     };
