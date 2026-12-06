@@ -329,8 +329,8 @@ public class World {
             return;               // no steering on ice
         if (P.abductedBy != 0)
             return;               // caught in a UFO's beam
-        if (now - P.lastMove < stepMs() - 20)
-            return;
+        if (now - P.lastMove < (now < P.slowUntil ? stepMs() * 2 : stepMs()) - 20)
+            return;               // (in Chaos, slowed down: every step takes twice as long)
         int[] v = delta(dir);
         int tx = wrapX(P.getX() + v[0], ty(P, v)), ty = P.getY() + v[1];
         if (!canEnter(P, tx, ty) || room.hazards.blocks(tx, ty))

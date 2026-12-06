@@ -29,6 +29,7 @@ public class Player extends Entity {
     public int waterSent = -1;      // the last water level they were told
     public boolean leftHouse;       // Pac-Man: out of the ghost house, and can't go back in
     public long reverseUntil;       // Chaos: walking goes the opposite way until then
+    public long slowUntil;          // Chaos: time drags for them, every step takes twice as long, until then
     public boolean portalLock;      // Chaos: just came out of a portal; it won't send them back until they step
     public long lastFire;
     public int abductedBy;          // the moon: the UFO beaming you up (its npc id), 0 if none

@@ -35,8 +35,13 @@
                  with everyone back in the ghost house, and he's faster.
         Chaos    the walls are dealt again every round. Portals, in pairs, throw
                  you across the map. From round 2 entities come through the walls
-                 after you. From round 3 reality flips now and then, and your
-                 controls are reversed for a few seconds.
+                 after you. From round 3 reality flips, again and again, and your
+                 controls are reversed for 12 seconds at a time. And every few
+                 seconds something else happens, more kinds of it as the rounds
+                 go on: a wave of reality shoves everyone the same way, lava
+                 rains down, the world is mirrored, time drags for somebody,
+                 everybody is shuffled. From round 4 doppelgangers walk around
+                 looking like players; touch one and you die.
 
     (Ice and the lava rivers are part of the map: see World.java.)
 
@@ -48,6 +53,7 @@
         NPC <id> <npc id> PACMAN <x> <y> <dir> <1 if hunting>     Pac-Man
         NPC <id> <npc id> ENTITY <x> <y> <dir>                    Chaos: an entity
         NPC <id> <npc id> PORTAL <x> <y> <dir> <pair>             Chaos: a portal, and which pair it's in
+        NPC <id> <npc id> DOPPEL <x> <y> <dir> <name>             Chaos: a doppelganger, wearing a player's name
         NPC <id> <npc id> BLASTER <x> <y> <dir> <shots>           a blaster lying on the ground
         NPC <id> <npc id> BOSS <x> <y> <dir> <hp> <max hp>        the Overlord
         NPC <id> <npc id> GONE
@@ -68,6 +74,10 @@
         FX  <id> EAT <x> <y>                         Pac-Man ate the dot (or pellet) here
         FX  <id> SCARED <ms>                         the ghosts are blue for ms (0: they aren't any more)
         FX  <id> INVERT <ms>                         Chaos: everyone's controls are reversed for ms
+        FX  <id> WAVE <dir>                          Chaos: a wave of reality shoves everyone this way
+        FX  <id> DRIP <x> <y> <ms>                   Chaos: lava lands on this tile in ms
+        FX  <id> MIRROR <ms>                         Chaos: the world is drawn mirrored for ms
+        FX  <id> SLOW <player id> <ms>               Chaos: time drags for this player for ms
 
     Packets it reads:
         FIRE <id>                                    fire your blaster
@@ -142,6 +152,9 @@ public class Hazards {
         npcs.clear();
         dots = null;
         scaredUntil = 0;
+        drips.clear();
+        rain.clear();
+        wavesLeft = 0;
         rumbles.clear();
         landing.clear();
         rattles.clear();
@@ -161,7 +174,11 @@ public class Hazards {
         nextLanding = 0;
         nextMugger = now + 4000;
         lastThirst = now;
-        nextInvert = now + 9000 + random.nextInt(6000);
+        nextInvert = now + 6000 + random.nextInt(4000);
+        nextEvent = now + 4000;
+        drips.clear();
+        rain.clear();
+        wavesLeft = 0;
         if (room.world.current() == Worlds.PACMAN)
             newMaze(now, 1);
         for (Player p : room.players()) {           // everyone starts the game with a full canteen
@@ -200,6 +217,11 @@ public class Hazards {
         rumbles.clear();
         landing.clear();
         rattles.clear();
+        drips.clear();
+        rain.clear();
+        wavesLeft = 0;
+        for (Player p : room.players())
+            p.reverseUntil = p.slowUntil = 0;
         if (!hot.isEmpty() || !stone.isEmpty()) {
             hot.clear();
             stone.clear();
@@ -209,6 +231,8 @@ public class Hazards {
 
     /** a new round: eruption lava that has been down 3 rounds hardens into stone, and stone 3 rounds old crumbles */
     public void roundStarted(int round) {
+        if (rain.values().removeIf(r -> r <= round))
+            sendHot();
         if (room.world.current() == Worlds.CHAOS)
             chaosRound(round);
         if (room.world.current() == Worlds.MOON && round > 0 && round % 10 == 0)
@@ -245,7 +269,7 @@ public class Hazards {
     }
 
     public boolean hotAt(int x, int y) {
-        return hot.containsKey(y * World.WIDTH + x);
+        return hot.containsKey(y * World.WIDTH + x) || rain.containsKey(y * World.WIDTH + x);
     }
 
     /** someone logged in: show them what's out there */
@@ -286,6 +310,10 @@ public class Hazards {
             }
             if (n.kind.equals("PACMAN") && n.x == x && n.y == y) {
                 room.lava.kill(P, " ran into Pac-Man!", "PACMAN");
+                return;
+            }
+            if (n.kind.equals("DOPPEL") && n.x == x && n.y == y) {
+                room.lava.kill(P, " met their doppelganger!", "DOPPEL");
                 return;
             }
             if (n.kind.equals("ENTITY") && n.x == x && n.y == y) {
@@ -775,7 +803,14 @@ public class Hazards {
     // controls are reversed for a few seconds. (And the lava comes faster, and more of it: Lava.java.)
 
     private long nextInvert;
-    public static final long INVERT_MS = 4000;
+    public static final long INVERT_MS = 12000;     // reversed controls lasted 4 seconds when Chaos was new
+    public static final long MIRROR_MS = 8000, SLOW_MS = 6000, DRIP_MS = 1000;
+    private static final String CHAOS_EVENTS = System.getProperty("chaos.events", "");   // for testing: only these (WAVE,RAIN,MIRROR,SLOW,SHUFFLE)
+    private long nextEvent, waveAt;
+    private char waveDir;
+    private int wavesLeft;
+    private final List<long[]> drips = new ArrayList<>();          // {x, y, lands at}
+    private final Map<Integer, Integer> rain = new HashMap<>();    // rained lava: y * WIDTH + x -> the round it cools
 
     private void chaosRound(int round) {
         // the walls: a few random blobs, never on or right next to a player, and never cutting anyone off
@@ -858,6 +893,74 @@ public class Hazards {
         }
     }
 
+    /* Chaos: one thing, at random, from what this round allows */
+    private void chaosEvent(long now, int round) {
+        List<String> kinds = new ArrayList<>(java.util.Arrays.asList("WAVE", "RAIN"));
+        if (round >= 3) kinds.add("MIRROR");
+        if (round >= 4) kinds.add("SLOW");
+        if (round >= 5) kinds.add("SHUFFLE");
+        if (!CHAOS_EVENTS.isEmpty())
+            kinds = java.util.Arrays.asList(CHAOS_EVENTS.split(","));   // for testing
+        List<Player> alive = new ArrayList<>();
+        for (Player p : room.players())
+            if (room.lava.playingNow(p))
+                alive.add(p);
+        if (alive.isEmpty())
+            return;
+        switch (kinds.get(random.nextInt(kinds.size()))) {
+            case "WAVE":
+                waveDir = "NSEW".charAt(random.nextInt(4));
+                wavesLeft = 2;
+                waveAt = now + 600;
+                sendAll(Packet.FX, "WAVE " + waveDir);
+                room.message("A wave of reality rolls " + new String[]{"north", "south", "east", "west"}["NSEW".indexOf(waveDir)] + "!");
+                break;
+            case "RAIN": {
+                List<int[]> floor = room.world.ground(room.world.spawnX(), room.world.spawnY());
+                Collections.shuffle(floor, random);
+                int n = Math.min(floor.size(), 5 + round);
+                for (int i = 0; i < n; i++) {
+                    int[] t = floor.get(i);
+                    long at = now + DRIP_MS + random.nextInt(900);
+                    drips.add(new long[]{t[0], t[1], at});
+                    sendAll(Packet.FX, "DRIP " + t[0] + " " + t[1] + " " + (at - now));
+                }
+                room.message("It's raining lava!");
+                break;
+            }
+            case "MIRROR":
+                sendAll(Packet.FX, "MIRROR " + MIRROR_MS);
+                room.message("The world turns inside out.");
+                break;
+            case "SLOW": {
+                Player p = alive.get(random.nextInt(alive.size()));
+                p.slowUntil = now + SLOW_MS;
+                sendAll(Packet.FX, "SLOW " + p.getGameID() + " " + SLOW_MS);
+                room.message("Time drags for " + p.getName() + ".");
+                break;
+            }
+            default: {                                          // SHUFFLE: swap places; alone, thrown somewhere else
+                List<int[]> to = new ArrayList<>();
+                if (alive.size() > 1) {
+                    for (Player p : alive)
+                        to.add(new int[]{p.getX(), p.getY()});
+                    Collections.rotate(to, 1 + random.nextInt(alive.size() - 1));
+                } else {
+                    List<int[]> floor = room.world.ground(room.world.spawnX(), room.world.spawnY());
+                    floor.removeIf(t -> npcAt(t[0], t[1]) != null || room.lava.hotAt(t[0], t[1]));
+                    if (floor.isEmpty())
+                        return;
+                    to.add(floor.get(random.nextInt(floor.size())));
+                }
+                for (Player p : alive)
+                    p.setPosition(-1, -1);                     // off the map for a moment, so nobody's in anybody's way
+                for (int i = 0; i < alive.size(); i++)
+                    room.world.teleport(alive.get(i), to.get(i)[0], to.get(i)[1]);
+                room.message("Reality shuffles!");
+            }
+        }
+    }
+
     /* the other portal of this one's pair */
     private Npc partner(Npc portal) {
         for (Npc n : npcs)
@@ -906,9 +1009,64 @@ public class Hazards {
                 if (room.lava.playingNow(p) && p.getX() == e.x && p.getY() == e.y)
                     room.lava.kill(p, " was taken by an entity!", "ENTITY");
         }
+        // doppelgangers, from round 4: up to 3, looking like players, deadly to touch
+        int doppels = round < 4 ? 0 : Math.min(3, (round - 2) / 2);
+        if (count("DOPPEL") < doppels) {
+            List<Player> alive = new ArrayList<>();
+            for (Player p : room.players())
+                if (room.lava.playingNow(p))
+                    alive.add(p);
+            List<int[]> spots = room.world.ground(room.world.spawnX(), room.world.spawnY());
+            spots.removeIf(t -> nearest(t[0], t[1], 4) != null || npcAt(t[0], t[1]) != null);
+            if (!alive.isEmpty() && !spots.isEmpty()) {
+                int[] t = spots.get(random.nextInt(spots.size()));
+                Npc d = new Npc(nextId++, "DOPPEL", t[0], t[1]);
+                d.target = alive.get(random.nextInt(alive.size())).getGameID();
+                d.nextMove = now + 900;
+                npcs.add(d);
+                sendAll(Packet.NPC, describe(d));
+            }
+        }
+        for (Npc d : new ArrayList<>(npcs)) {
+            if (!d.kind.equals("DOPPEL") || now < d.nextMove)
+                continue;
+            d.nextMove = now + 300 + random.nextInt(200);
+            Player prey = nearest(d.x, d.y, 8);
+            char dir = prey != null && random.nextInt(10) < 5 ? toward(d, prey, false) : 0;
+            if (dir == 0)
+                dir = wander(d, false);
+            if (dir == 0)
+                continue;
+            step(d, dir);
+            for (Player p : room.players())
+                if (room.lava.playingNow(p) && p.getX() == d.x && p.getY() == d.y)
+                    room.lava.kill(p, " met their doppelganger!", "DOPPEL");
+        }
+        // something else happens: more kinds as the rounds go on
+        if (round >= 2 && now >= nextEvent) {
+            nextEvent = now + Math.max(3500, 8000 - 250L * round) + random.nextInt(3000);
+            chaosEvent(now, round);
+        }
+        if (wavesLeft > 0 && now >= waveAt) {                 // a wave of reality: one shove, then another
+            wavesLeft--;
+            waveAt = now + 350;
+            for (Player p : room.players())
+                if (room.lava.playingNow(p))
+                    room.world.shove(p, waveDir);
+        }
+        for (long[] d : due(drips, now)) {                     // rained lava lands, and stays for the round
+            int x = (int) d[0], y = (int) d[1];
+            if (!room.world.terrain(x, y))
+                continue;
+            rain.put(y * World.WIDTH + x, round + 1);
+            for (Player p : room.players())
+                if (room.lava.playingNow(p) && p.getX() == x && p.getY() == y)
+                    room.lava.kill(p, " was hit by falling lava!", "ERUPTION");
+            sendHot();
+        }
         // reality flips
         if (round >= 3 && now >= nextInvert) {
-            nextInvert = now + INVERT_MS + 7000 + random.nextInt(8000);
+            nextInvert = now + INVERT_MS + 3000 + random.nextInt(3000);   // a few seconds the right way round, then again
             for (Player p : room.players())
                 if (room.lava.playingNow(p))
                     p.reverseUntil = now + INVERT_MS;
@@ -1491,6 +1649,13 @@ public class Hazards {
                 }
     }
 
+    private String nameOf(int gameId) {
+        for (Player p : room.players())
+            if (p.getGameID() == gameId)
+                return p.getName();
+        return "???";
+    }
+
     private Npc byId(int id) {
         for (Npc n : npcs)
             if (n.id == id)
@@ -1582,12 +1747,16 @@ public class Hazards {
             d += " " + (System.currentTimeMillis() < scaredUntil ? 1 : 0);
         else if (n.kind.equals("PORTAL"))
             d += " " + n.target;
+        else if (n.kind.equals("DOPPEL"))
+            d += " " + nameOf(n.target);
         return d;
     }
 
     /* "<lava tiles> <stone tiles>", each x,y;x,y;... or NONE */
     private String hotList() {
-        return tiles(hot.keySet()) + " " + tiles(stone.keySet());
+        java.util.Set<Integer> lava = new java.util.HashSet<>(hot.keySet());
+        lava.addAll(rain.keySet());
+        return tiles(lava) + " " + tiles(stone.keySet());
     }
 
     private static String tiles(List<int[]> list) {

@@ -36,7 +36,7 @@
             ALIVE <id> <player id> 1|0 [cause]  1 = playing, 0 = dead or spectating.
                   cause, when someone dies: LAVA, RIVER, ERUPTION, SNAKE, ALIEN, LASER, CRATER, UFO,
                   BOSS (sliced by the Overlord), SLAM (the Overlord's ground slam), CAR, THIRST (the desert),
-                  MUGGER (the city), PACMAN, ENTITY (Chaos), LEFT
+                  MUGGER (the city), PACMAN, ENTITY, DOPPEL (Chaos), LEFT
             OVER  <id> <headline>|<record line>|<1 if you just set the world record>
             RECORDS <id> <world>,<solo rounds>,<holder>,<multiplayer rounds>,<holders>;...   all six worlds'
                   records and who holds them (holders joined with /, "-" for nobody yet). Sent when
